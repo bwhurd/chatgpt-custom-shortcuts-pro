@@ -53,7 +53,7 @@ assert.match(
 );
 assert.match(
   coordinator,
-  /finally\s*\{[\s\S]*collapseOpenModelPickerUiAfterScrape\(\)[\s\S]*window\.selectNativeChatWorkSurfaceMode\?\.\(initialMode,\s*3000\)[\s\S]*waitForStableNativeChatWorkSurface\(initialMode[\s\S]*if \(!restored\)[\s\S]*selectNativeChatWorkSurfaceMode\?\.\(initialMode,\s*3000\)[\s\S]*persistScrapedModelCatalog\(initialResult\.modelCatalog,[\s\S]*profile:\s*initialMode,[\s\S]*collapseOpenModelPickerUiAfterScrape\(\)/,
+  /finally\s*\{[\s\S]*collapseOpenModelPickerUiAfterScrape\(\)[\s\S]*window\.selectNativeChatWorkSurfaceMode\?\.\(initialMode,\s*3000\)[\s\S]*waitForStableNativeChatWorkSurface\(initialMode[\s\S]*if \(!restored\)[\s\S]*selectNativeChatWorkSurfaceMode\?\.\(initialMode,\s*3000\)[\s\S]*persistScrapedModelCatalog\(restoredCatalog,[\s\S]*profile:\s*initialMode,[\s\S]*collapseOpenModelPickerUiAfterScrape\(\)/,
   'cleanup should stably restore and retry the initial mode, restore its compatibility catalog, and collapse again',
 );
 assert.doesNotMatch(
@@ -161,6 +161,7 @@ const manualRefreshContext = vm.createContext({
   scrapeStates: [],
   renderCount: 0,
   toastCount: 0,
+  toastMessages: [],
   isModelCatalogScrapeLoading: () => false,
   setModelCatalogRefreshPromptVisible(value) {
     manualRefreshContext.promptValues.push(value);
@@ -174,8 +175,9 @@ const manualRefreshContext = vm.createContext({
   window: {
     __startModelCatalogScrape: async () => partialResult,
     toast: {
-      show() {
+      show(message) {
         manualRefreshContext.toastCount += 1;
+        manualRefreshContext.toastMessages.push(message);
       },
     },
   },
@@ -205,8 +207,28 @@ assert.deepEqual(
 );
 assert.equal(
   manualRefreshContext.toastCount,
-  0,
-  'partial success should not show the misleading missing-tab retry toast',
+  1,
+  'partial success should report its error while keeping the grid usable',
 );
+assert.deepEqual(manualRefreshContext.toastMessages, ['MODEL_SUBMENU_NOT_FOUND']);
+const restoreFailureResult = {
+  ok: false,
+  error: 'CHAT_WORK_INITIAL_MODE_RESTORE_FAILED',
+  profiles: { chat: { ok: true }, work: { ok: true } },
+};
+manualRefreshContext.window.__startModelCatalogScrape = async () => restoreFailureResult;
+assert.equal(await manualRefreshContext.triggerManualRefresh('fixture'), restoreFailureResult);
+assert.equal(manualRefreshContext.toastMessages.at(-1), 'CHAT_WORK_INITIAL_MODE_RESTORE_FAILED');
+assert.equal(manualRefreshContext.promptValues.at(-1), false);
+for (const error of ['CHATGPT_TAB_RELOAD_REQUIRED', 'NO_RESPONSIVE_CHATGPT_TAB']) {
+  manualRefreshContext.window.__startModelCatalogScrape = async () => ({ ok: false, error });
+  assert.equal(await manualRefreshContext.triggerManualRefresh('fixture'), null);
+  assert.equal(manualRefreshContext.promptValues.at(-1), true);
+  assert.equal(
+    manualRefreshContext.toastMessages.at(-1),
+    'Open ChatGPT, reload the page, then try updating the model list again.',
+    'a missing receiver needs reload guidance instead of claiming there is no open tab',
+  );
+}
 
 console.log('dual-surface Chat/Work model catalog refresh is wired');

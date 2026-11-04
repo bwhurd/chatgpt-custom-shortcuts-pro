@@ -295,91 +295,7 @@ const isPristineUserSettingsSnapshot = (snapshot) =>
       !AUTO_MANAGED_SYNC_KEYS.has(key) &&
       !(key === 'modelPickerKeyCodes' && hasDefaultModelPickerCodes(snapshot[key])),
   );
-const isChatGptUrl = (url) => /^https?:\/\/([^.]+\.)?chatgpt\.com\//i.test(String(url || ''));
-const queryTabsAsync = (queryInfo) =>
-  new Promise((resolve) => {
-    try {
-      chrome.tabs.query(queryInfo, (tabs) => {
-        resolve(Array.isArray(tabs) ? tabs : []);
-      });
-    } catch {
-      resolve([]);
-    }
-  });
-const pickBestChatGptTab = (tabs) => {
-  // The popup/action window is itself the active window while this code runs.
-  // Never fall back to that extension tab: it cannot receive the content-script
-  // model-refresh message and would surface the misleading "Open a ChatGPT tab"
-  // error even when an authenticated ChatGPT tab is already open elsewhere.
-  const list = Array.isArray(tabs)
-    ? tabs.filter((tab) => tab?.id && isChatGptUrl(tab.url))
-    : [];
-  if (!list.length) return null;
-  return list
-    .slice()
-    .sort((a, b) => Number(b?.lastAccessed || 0) - Number(a?.lastAccessed || 0))[0] || null;
-};
-const pickFirstTabWithId = (tabs) => {
-  const list = Array.isArray(tabs) ? tabs.filter((tab) => tab?.id) : [];
-  return list[0] || null;
-};
-const queryCurrentChatGptTab = async () => {
-  const activeCurrentWindowTabs = await queryTabsAsync({ active: true, currentWindow: true });
-  // `tab.url` is not guaranteed in an MV3 popup without the optional tabs/host
-  // URL permission. The active tab ID is still available and is enough for a
-  // content-script probe, so use it before relying on URL visibility.
-  const activeCurrentWindow =
-    pickBestChatGptTab(activeCurrentWindowTabs) || pickFirstTabWithId(activeCurrentWindowTabs);
-  if (activeCurrentWindow) return activeCurrentWindow;
-
-  const activeLastFocusedWindowTabs = await queryTabsAsync({
-    active: true,
-    lastFocusedWindow: true,
-  });
-  const activeLastFocusedWindow =
-    pickBestChatGptTab(activeLastFocusedWindowTabs) || pickFirstTabWithId(activeLastFocusedWindowTabs);
-  if (activeLastFocusedWindow) return activeLastFocusedWindow;
-
-  // When a detached popup/action window is focused, both active-window queries
-  // point at the popup itself. Search all open ChatGPT tabs before giving up.
-  return pickBestChatGptTab(
-    await queryTabsAsync({ url: ['*://chatgpt.com/*', '*://*.chatgpt.com/*'] }),
-  );
-};
 const sendModelMessageToTab = async (message) => {
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const markDeliveredResponse = (response) =>
-    response && typeof response === 'object'
-      ? { ...response, fromChatGptTab: true }
-      : { ok: false, error: 'EMPTY_RESPONSE', fromChatGptTab: true };
-  const trySendToTab = async (tabId) => {
-    if (!tabId) return { ok: false, error: 'NO_CHATGPT_TAB' };
-    try {
-      const response = await chrome.tabs.sendMessage(tabId, message);
-      return markDeliveredResponse(response);
-    } catch (error) {
-      if (/Receiving end does not exist/i.test(String(error?.message || ''))) {
-        try {
-          await wait(250);
-          const retry = await chrome.tabs.sendMessage(tabId, message);
-          return markDeliveredResponse(retry);
-        } catch (retryError) {
-          return { ok: false, error: retryError?.message || error?.message || 'SEND_FAILED' };
-        }
-      }
-      return { ok: false, error: error?.message || 'SEND_FAILED' };
-    }
-  };
-
-  if (!POPUP_SOURCE_TAB_ID) {
-    const tab = await queryCurrentChatGptTab();
-    const direct = await trySendToTab(tab?.id || 0);
-    if (direct?.fromChatGptTab) return direct;
-  }
-  if (POPUP_SOURCE_TAB_ID > 0) {
-    const direct = await trySendToTab(POPUP_SOURCE_TAB_ID);
-    if (direct?.fromChatGptTab) return direct;
-  }
   try {
     const response = await chrome.runtime.sendMessage({
       type: 'csp.relayToChatGptTab',
@@ -5132,12 +5048,16 @@ enableEditableOpacity(
       setModelCatalogRefreshPromptVisible(false, `${source}:partial`);
       setModelCatalogScrapeState('ready', `${source}:partial`);
       renderAll({ allowPendingRebuild: true });
+      window.toast?.show?.(result?.error || 'MODEL_REFRESH_FAILED');
       return result;
     }
     if (outcome === 'failed') {
       setModelCatalogRefreshPromptVisible(true, `${source}:retry-prompt`);
       renderAll({ allowPendingRebuild: true });
-      const msg = result?.error === 'NO_CHATGPT_TAB'
+      const needsTabReload = ['CHATGPT_TAB_RELOAD_REQUIRED', 'NO_RESPONSIVE_CHATGPT_TAB'].includes(result?.error);
+      const msg = needsTabReload
+        ? chrome.i18n?.getMessage?.('toast_modelPickerReloadChatGptTab') || 'Open ChatGPT, reload the page, then try updating the model list again.'
+        : result?.error === 'NO_CHATGPT_TAB'
         ? chrome.i18n?.getMessage?.('toast_modelPickerOpenChatGptTab') || 'Open a ChatGPT tab to pick models.'
         : Object.entries(result?.profiles || {})
             .filter(([, response]) => !response?.ok)

@@ -58,25 +58,31 @@ export async function runClipboardCase(context, content, item, started) {
     if (all)
       await page.evaluate(() => {
         const templates = Array.from(document.querySelectorAll('section'));
-        const turns = Array.from({ length: 24 }, (_, index) => {
+        const turns = Array.from({ length: 48 }, (_, index) => {
           const turn = templates[index % templates.length].cloneNode(true);
           turn.dataset.testid = `conversation-turn-${index}`;
           turn.style.height = '160px';
           return turn;
         });
         for (const turn of templates) turn.remove();
+        const hiddenPreviousConversation = document.createElement('div');
+        hiddenPreviousConversation.className = 'thread-scroll-container';
+        hiddenPreviousConversation.style.display = 'none';
+        hiddenPreviousConversation.innerHTML =
+          '<div data-chatgpt-search-unit-key="previous:user"><div data-message-author-role="user"><div class="whitespace-pre-wrap">Previous conversation only</div></div></div>';
+        document.body.appendChild(hiddenPreviousConversation);
         const scroller = document.createElement('div');
         scroller.className = 'thread-scroll-container';
         scroller.id = 'copy-scroll';
         scroller.style.cssText = 'height:150px;overflow:auto;position:relative';
-        scroller.append(...turns.slice(20));
+        scroller.append(...turns.slice(44));
         document.body.appendChild(scroller);
         scroller.scrollTop = 80;
         window.fixtureOriginalAnchorOffset =
-          turns[20].getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+          turns[44].getBoundingClientRect().top - scroller.getBoundingClientRect().top;
         window.doNotIncludeLabelsCheckbox = false;
         window.fixtureLazyBatches = 0;
-        const pending = turns.slice(0, 20);
+        const pending = turns.slice(0, 44);
         let loading = false;
         scroller.addEventListener('scroll', () => {
           if (scroller.scrollTop !== 0 || loading || !pending.length) return;
@@ -121,7 +127,7 @@ export async function runClipboardCase(context, content, item, started) {
     assert.deepEqual(await page.evaluate(() => window.fixtureClipboard), []);
     await page.keyboard.press(`Alt+${code}`);
     await page.waitForFunction(() => window.fixtureClipboard.length > 0, null, {
-      timeout: all ? 4000 : 2000,
+      timeout: all ? 15000 : 2000,
     });
     const observed = await page.evaluate(() => ({
       payloads: window.fixtureClipboard,
@@ -131,7 +137,7 @@ export async function runClipboardCase(context, content, item, started) {
       await page.waitForFunction(
         () =>
           Math.abs(
-            document.querySelector('[data-testid="conversation-turn-20"]').getBoundingClientRect()
+            document.querySelector('[data-testid="conversation-turn-44"]').getBoundingClientRect()
               .top -
               document.querySelector('#copy-scroll').getBoundingClientRect().top -
               window.fixtureOriginalAnchorOffset,
@@ -144,9 +150,9 @@ export async function runClipboardCase(context, content, item, started) {
         final: document.querySelectorAll('#copy-scroll section').length,
         batches: window.fixtureLazyBatches,
       }));
-      assert.deepEqual(lazy, { initial: 4, final: 24, batches: 5 });
+      assert.deepEqual(lazy, { initial: 4, final: 48, batches: 11 });
       row.pathScope =
-        'Real copy-all preload with unchanged production waits, conversation payload/selection and scroll restoration; isolated rich clipboard boundary. Live lazy loading and OS clipboard remain unverified.';
+        'Real copy-all preload across 11 batches with a hidden previous conversation, payload/selection and scroll restoration; isolated rich clipboard boundary. Live lazy loading and OS clipboard remain unverified.';
       observed.restoredScrollTop = await page
         .locator('#copy-scroll')
         .evaluate((element) => element.scrollTop);
@@ -154,7 +160,7 @@ export async function runClipboardCase(context, content, item, started) {
     }
     assert.deepEqual(observed.payloads, [
       all
-        ? Array(6).fill(expectedAll).join('\n\n')
+        ? Array(12).fill(expectedAll).join('\n\n')
         : message
           ? 'Intended assistant'
           : '  one\ntwo\n\n--- --- ---\n\nthree',

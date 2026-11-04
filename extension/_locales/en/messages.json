@@ -488,6 +488,9 @@
   "toast_modelPickerOpenChatGptTab": {
     "message": "Open a ChatGPT tab to pick models."
   },
+  "toast_modelPickerReloadChatGptTab": {
+    "message": "Open ChatGPT, reload the page, then try updating the model list again."
+  },
   "label_modelPickerLoadingAvailableModels": {
     "message": "Loading available models..."
   },

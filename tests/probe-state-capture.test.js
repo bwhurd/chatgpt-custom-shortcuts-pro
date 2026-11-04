@@ -461,6 +461,9 @@ test('two-turn fixture dependency follows selected action and fixed-contract met
     ...(exports.DEFERRED_ARTIFACTS || []),
   ]);
   const sendEdit = inventory.shortcuts.find((row) => row.actionId === 'shortcutKeySendEdit');
+  const copyAllMessages = inventory.shortcuts.find(
+    (row) => row.actionId === 'selectThenCopyAllMessages',
+  );
   const searchChats = inventory.shortcuts.find(
     (row) => row.actionId === 'shortcutKeySearchConversationHistory',
   );
@@ -473,6 +476,7 @@ test('two-turn fixture dependency follows selected action and fixed-contract met
   });
 
   assert.ok(sendEdit);
+  assert.ok(copyAllMessages);
   assert.ok(searchChats);
   assert.equal(scrollShortcuts.length, 6);
   for (const shortcut of scrollShortcuts) {
@@ -485,6 +489,14 @@ test('two-turn fixture dependency follows selected action and fixed-contract met
       `${shortcut.actionId} requires its audit-owned scroll fixture`,
     );
   }
+  assert.equal(
+    core.requiresAuditOwnedTwoTurnFixture({
+      onlyActionIds: [copyAllMessages.actionId],
+      shortcuts: inventory.shortcuts,
+    }),
+    true,
+    `${copyAllMessages.actionId} requires conversation content created for the live probe`,
+  );
   assert.equal(
     core.requiresAuditOwnedTwoTurnFixture({
       onlyActionIds: [sendEdit.actionId, searchChats.actionId],

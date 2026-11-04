@@ -9,7 +9,7 @@
   const LEGACY_MODEL_MENU_BUTTON_CASE_SELECTOR =
     'button[data-testid="Model-switCher-dropdown-button"]';
   const COMPOSER_MODEL_MENU_BUTTON_SELECTOR =
-    'button[data-codex-intelligence-trigger="true"][aria-haspopup="menu"], [data-composer-surface="true"] button.__composer-pill[aria-haspopup="menu"][id^="radix-"]';
+    'button[data-composer-navigation-target="reasoning"][data-selected-reasoning-effort][aria-haspopup="menu"][id^="radix-"], button[data-codex-intelligence-trigger="true"][aria-haspopup="menu"], [data-composer-surface="true"] button.__composer-pill[aria-haspopup="menu"][id^="radix-"]';
   const MODEL_MENU_BUTTON_SELECTORS = Object.freeze([
     LEGACY_MODEL_MENU_BUTTON_SELECTOR,
     LEGACY_MODEL_MENU_BUTTON_CASE_SELECTOR,
@@ -152,6 +152,12 @@
     return [
       ['data-testid="model-switcher-dropdown-button"'],
       ['data-testid="Model-switCher-dropdown-button"'],
+      [
+        'data-composer-navigation-target="reasoning"',
+        'data-selected-reasoning-effort=',
+        'aria-haspopup="menu"',
+        'id="radix-',
+      ],
       ['data-codex-intelligence-trigger="true"', 'aria-haspopup="menu"'],
       ['__composer-pill', 'aria-haspopup="menu"', 'id="radix-'],
     ];

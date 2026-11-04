@@ -153,50 +153,85 @@
       return 0;
     }
   };
-  const resolveChatGptTabId = async (preferredTabId = 0) => {
-    const candidates = [Number(preferredTabId) || 0, await getRememberedActionTabId()].filter(
-      (id) => id > 0,
-    );
-    for (const tabId of candidates) {
+  const resolveReadyChatGptTab = async (preferredTabId = 0) => {
+    let candidates;
+    if (preferredTabId > 0) {
       try {
-        const tab = await chrome.tabs.get(tabId);
-        if (tab?.id && /^https?:\/\/([^.]+\.)?chatgpt\.com\//i.test(String(tab.url || '')))
-          return tab.id;
-      } catch {}
+        const tab = await chrome.tabs.get(preferredTabId);
+        if (!tab?.id) return { error: 'NO_CHATGPT_TAB' };
+        candidates = [tab.id];
+      } catch {
+        return { error: 'NO_CHATGPT_TAB' };
+      }
+    } else {
+      const query = async (queryInfo) => {
+        try {
+          const tabs = await chrome.tabs.query(queryInfo);
+          return Array.isArray(tabs) ? tabs : [];
+        } catch {
+          return [];
+        }
+      };
+      const [current, lastFocused, all, remembered] = await Promise.all([
+        query({ active: true, currentWindow: true }),
+        query({ active: true, lastFocusedWindow: true }),
+        query({}),
+        getRememberedActionTabId(),
+      ]);
+      // Tab IDs remain available without tabs/host permissions. Only our own
+      // content script can acknowledge this probe; no picker action runs here.
+      candidates = [
+        ...current.map((tab) => tab.id),
+        ...lastFocused.map((tab) => tab.id),
+        remembered,
+        ...all
+          .slice()
+          .sort((a, b) => Number(b.lastAccessed || 0) - Number(a.lastAccessed || 0))
+          .map((tab) => tab.id),
+      ];
     }
-    try {
-      const tabs = await chrome.tabs.query({ url: ['*://chatgpt.com/*', '*://*.chatgpt.com/*'] });
-      const list = Array.isArray(tabs) ? tabs.filter(Boolean) : [];
-      const active = list.find((tab) => tab.active);
-      return (
-        active?.id ||
-        list.slice().sort((a, b) => Number(b?.lastAccessed || 0) - Number(a?.lastAccessed || 0))[0]
-          ?.id ||
-        0
+    candidates = [...new Set(candidates.filter((id) => Number.isInteger(id) && id > 0))];
+    if (!candidates.length) return { error: 'NO_CHATGPT_TAB' };
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const ready = await Promise.all(
+        candidates.map(async (tabId) => {
+          try {
+            const response = await chrome.tabs.sendMessage(
+              tabId,
+              { type: 'CSP_MODEL_PICKER_PING' },
+              { frameId: 0 },
+            );
+            return response?.ok === true && response?.modelPickerReady === true;
+          } catch {
+            return false;
+          }
+        }),
       );
-    } catch {
-      return 0;
+      const index = ready.findIndex(Boolean);
+      if (index >= 0) return { tabId: candidates[index] };
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 250));
     }
+    return {
+      error: preferredTabId > 0 ? 'CHATGPT_TAB_RELOAD_REQUIRED' : 'NO_RESPONSIVE_CHATGPT_TAB',
+    };
   };
   const relayToChatGptTab = async (payload, preferredTabId = 0) => {
     const markDeliveredResponse = (response) =>
       response && typeof response === 'object'
         ? { ...response, fromChatGptTab: true }
         : { ok: false, error: 'EMPTY_RESPONSE', fromChatGptTab: true };
-    const tabId = await resolveChatGptTabId(preferredTabId);
-    if (!tabId) return { ok: false, error: 'NO_CHATGPT_TAB' };
+    const target = await resolveReadyChatGptTab(preferredTabId);
+    if (!target.tabId) return { ok: false, error: target.error };
     try {
-      const response = await chrome.tabs.sendMessage(tabId, payload);
+      const response = await chrome.tabs.sendMessage(target.tabId, payload, { frameId: 0 });
       return markDeliveredResponse(response);
     } catch (error) {
-      if (/Receiving end does not exist/i.test(String(error?.message || ''))) {
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        try {
-          const retry = await chrome.tabs.sendMessage(tabId, payload);
-          return markDeliveredResponse(retry);
-        } catch (retryError) {
-          return { ok: false, error: retryError?.message || error?.message || 'SEND_FAILED' };
-        }
+      if (
+        /Receiving end does not exist|Extension context invalidated|No tab with id/i.test(
+          String(error?.message || ''),
+        )
+      ) {
+        return { ok: false, error: 'CHATGPT_TAB_RELOAD_REQUIRED' };
       }
       return { ok: false, error: error?.message || 'SEND_FAILED' };
     }

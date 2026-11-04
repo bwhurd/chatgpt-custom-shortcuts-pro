@@ -2,6 +2,20 @@
 
 Observed on the authenticated `https://chatgpt.com/` blank composer in Chrome profile Brian, tab `1353716837`. Inspected rendered DOM through the connected Chrome extension. Scanned Chat first, then Work; selected each model and walked its finite slider range using native arrow-key input. No messages sent, popup refresh invoked, or extension code changed. These are this account's current options, not hardcoded universal inventories. The installed Custom Shortcuts Pro build identity is not yet verified.
 
+## 2026-11-03 recheck and refresh acceptance
+
+The historical sections below describe the September observation. On November 3, the attached browser's reloaded extension exposes the patched shared trigger selector. Both native surfaces now use `button[data-composer-navigation-target="reasoning"][data-selected-reasoning-effort][aria-haspopup="menu"][id^="radix-"]`; `data-codex-intelligence-trigger` and `__composer-pill` are absent. Work speed uses a menuitemcheckbox with `data-max-power-selection`; its `aria-checked` state owns speed selection.
+
+An independent native scan selected every explicit model and walked each finite slider range using arrow keys. The persisted result from the user's real update-button runs matches all model labels/order, effort labels/tokens/indexes, and Default recommendation pairs:
+
+- Chat: GPT-6, then GPT-5.6 Sol. Both have indexes 0–2: Instant (`none`), Medium (`medium`), High (`high`).
+- Work: GPT-6.1 Sol, GPT-6.1 Terra, GPT-6 Astra, GPT-6 Sol, GPT-6 Luna, GPT-5.6 Sol, GPT-5.6 Terra, GPT-5.6 Luna. Every explicit model has indexes 0–4: Light (`low`), Medium (`medium`), High (`high`), Extra High (`xhigh`), Max (`max`).
+- Work Default indexes 0–4 recommend GPT-6 Luna / High, GPT-6.1 Sol / Light, GPT-6.1 Sol / Medium, GPT-6 Astra / Light, GPT-6 Astra / Medium. Default remains separate from the eight explicit model slots.
+
+The user confirmed both lists update after extension/page reload, then confirmed a second run starting in Chat with Advanced already open returns to Chat, closes the native picker, and retains both lists after popup close/reopen. Direct storage reads corroborate new timestamps and the compatibility catalog matching the restored mode. Both assignment arrays matched their pre-repair values after the first run. Reopening the popup subsequently removed only Chat slot 13's obsolete speed binding, as required by existing startup unavailable-slot filtering; Work and available Chat assignments were preserved. Refresh itself has no assignment writes, verified separately by the executable lifecycle/storage fixture.
+
+The starting Work model/effort was GPT-6.1 Sol / Max; native enumeration restored that pair before preparing the alternate-start run. No messages were sent or draft text edited. After the final routing repair, the user confirmed stale-page reload guidance and a successful first refresh after reloading ChatGPT. A live read-only relay round trip independently returned `ok`, `modelPickerReady` and `fromChatGptTab` true; both stored inventories and Work compatibility mode remained correct. Later Work bindings differed; the user said they may have edited some and asked not to investigate, so the current bindings were retained. Final acceptance and proof limits are recorded in [Done-0082](../plans/Done-0082-model-refresh-live-catalog-repair-plan.md).
+
 ## Common menu cascade and language-independent targets
 
 ```html

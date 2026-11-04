@@ -4917,18 +4917,22 @@ const clickElementLikeUser = (el) => {
     const COPY_CONTENT_SELECTOR = '.whitespace-pre-wrap, .prose, .markdown, .markdown-new-styling';
     const COPY_SHORTCUT_DEBUG = false;
 
-    function getCopyConversationMessages() {
-      const messageUnits = Array.from(document.querySelectorAll(COPY_MESSAGE_UNIT_SELECTOR));
+    function getCopyConversationMessages(scope = getConversationScrollRoot() || document) {
+      const messageUnits = Array.from(scope.querySelectorAll(COPY_MESSAGE_UNIT_SELECTOR)).filter(
+        isRenderedConversationElement,
+      );
       if (messageUnits.length) return messageUnits;
 
       const roleMessages = Array.from(
-        document.querySelectorAll(
+        scope.querySelectorAll(
           '[data-message-author-role="assistant"], [data-message-author-role="user"]',
         ),
-      );
+      ).filter(isRenderedConversationElement);
       if (roleMessages.length) return roleMessages;
 
-      return Array.from(document.querySelectorAll(COPY_LEGACY_CONVERSATION_TURN_SELECTOR));
+      return Array.from(scope.querySelectorAll(COPY_LEGACY_CONVERSATION_TURN_SELECTOR)).filter(
+        isRenderedConversationElement,
+      );
     }
 
     function getCopyMessageRole(container) {
@@ -6243,9 +6247,9 @@ const clickElementLikeUser = (el) => {
     }
 
     const COPY_ALL_LAZY_LOAD_MIN_PASSES = 4;
-    const COPY_ALL_LAZY_LOAD_MAX_PASSES = 8;
+    const COPY_ALL_LAZY_LOAD_MAX_PASSES = 120;
     const COPY_ALL_LAZY_LOAD_NUDGE_SETTLE_MS = 40;
-    const COPY_ALL_LAZY_LOAD_SETTLE_MS = 350;
+    const COPY_ALL_LAZY_LOAD_SETTLE_MS = 500;
     const COPY_ALL_LAZY_LOAD_STABLE_PASSES = 2;
     let copyAllMessagesShortcutInFlight = false;
 
@@ -6254,12 +6258,11 @@ const clickElementLikeUser = (el) => {
     }
 
     function getCopyAllScrollContainer(snapshot = null) {
-      const savedContainer = snapshot?.scrollContainer;
-      if (savedContainer instanceof HTMLElement && savedContainer.isConnected) {
-        return savedContainer;
-      }
-
-      return getScrollableContainer();
+      if (!snapshot) return getScrollableContainer();
+      const savedContainer = snapshot.scrollContainer;
+      return savedContainer instanceof HTMLElement && isActiveConversationScrollContainer(savedContainer)
+        ? savedContainer
+        : null;
     }
 
     function getCopyAllScrollAnchor(scrollContainer) {
@@ -6274,7 +6277,7 @@ const clickElementLikeUser = (el) => {
           : scrollContainer.getBoundingClientRect().bottom;
 
       return (
-        getCopyConversationMessages().find((turn) => {
+        getCopyConversationMessages(scrollContainer).find((turn) => {
           const rect = turn.getBoundingClientRect();
           return rect.bottom > viewportTop && rect.top < viewportBottom;
         }) || null
@@ -6307,7 +6310,7 @@ const clickElementLikeUser = (el) => {
       if (!snapshot?.anchorTestId && !snapshot?.anchorMessageUnitKey) return null;
 
       return (
-        getCopyConversationMessages().find(
+        getCopyConversationMessages(snapshot.scrollContainer).find(
           (turn) =>
             (snapshot.anchorTestId && turn.getAttribute('data-testid') === snapshot.anchorTestId) ||
             (snapshot.anchorMessageUnitKey &&
@@ -6324,7 +6327,7 @@ const clickElementLikeUser = (el) => {
 
     function getCopyAllLazyLoadFingerprint(scrollContainer) {
       return [
-        getCopyConversationMessages().length,
+        getCopyConversationMessages(scrollContainer).length,
         Math.round(Number(scrollContainer?.scrollHeight) || 0),
       ].join(':');
     }
@@ -6335,7 +6338,7 @@ const clickElementLikeUser = (el) => {
 
       for (let pass = 0; pass < COPY_ALL_LAZY_LOAD_MAX_PASSES; pass++) {
         const scrollContainer = getCopyAllScrollContainer(scrollSnapshot);
-        if (!(scrollContainer instanceof HTMLElement)) return;
+        if (!(scrollContainer instanceof HTMLElement)) return false;
 
         if (pass > 0) {
           const maxScrollTop = Math.max(
@@ -6363,9 +6366,10 @@ const clickElementLikeUser = (el) => {
           pass + 1 >= COPY_ALL_LAZY_LOAD_MIN_PASSES &&
           stablePasses >= COPY_ALL_LAZY_LOAD_STABLE_PASSES
         ) {
-          return;
+          return true;
         }
       }
+      return false;
     }
 
     function restoreCopyAllScrollPosition(scrollSnapshot) {
@@ -6399,7 +6403,8 @@ const clickElementLikeUser = (el) => {
       const scrollSnapshot = captureCopyAllScrollPosition();
 
       try {
-        await preloadConversationForCopyAll(scrollSnapshot);
+        if (scrollSnapshot && !(await preloadConversationForCopyAll(scrollSnapshot))) return;
+        if (scrollSnapshot && !getCopyAllScrollContainer(scrollSnapshot)) return;
 
         const onlyAssistant = resolveConversationCopyFlag(
           window.selectThenCopyAllMessagesOnlyAssistant || false,
@@ -10640,7 +10645,7 @@ form.w-full[data-type="unified-composer"] {
     ModelPickerSelectors.PILL_RESET_MENU_ITEM_SELECTOR ||
     '[role="menuitem"][class*="_ResetToDefault"]';
   const INTEGRATED_SPEED_TOGGLE_SELECTOR =
-    '[role="menuitemcheckbox"][data-fast-mode-enabled]';
+    '[role="menuitemcheckbox"][data-fast-mode-enabled], [role="menuitemcheckbox"][data-max-power-selection]';
   // Radix portals keep submenus outside their parent menu, so descendant role matching
   // remains menu-scoped while supporting the pill's deeper internal wrapper hierarchy.
   const MODEL_MENU_ITEM_SELECTOR =
@@ -12384,6 +12389,10 @@ form.w-full[data-type="unified-composer"] {
       };
 
       function handleModelPickerRuntimeMessage(msg, _sender, sendResponse) {
+        if (msg?.type === 'CSP_MODEL_PICKER_PING') {
+          sendResponse({ ok: true, modelPickerReady: true });
+          return false;
+        }
         if (msg && msg.type === 'CSP_REFRESH_CHAT_WORK_MODEL_CATALOGS') {
           logModelRefreshDebug('message:dual-surface-catalog-refresh:start', {
             hideUi: msg.hideUi !== false,
@@ -13013,6 +13022,8 @@ form.w-full[data-type="unified-composer"] {
         mainMenu instanceof Element
           ? mainMenu.querySelector(INTEGRATED_SPEED_TOGGLE_SELECTOR)
           : null;
+      const isIntegratedFastModeEnabled = (toggle) =>
+        (toggle.getAttribute('aria-checked') ?? toggle.getAttribute('data-fast-mode-enabled')) === 'true';
       const getIntegratedResetMenuItem = (mainMenu) =>
         mainMenu instanceof Element
           ? mainMenu.querySelector(PILL_RESET_MENU_ITEM_SELECTOR)
@@ -13063,7 +13074,7 @@ form.w-full[data-type="unified-composer"] {
       const collectIntegratedSpeedRows = (mainMenu) => {
         const toggle = getIntegratedSpeedToggle(mainMenu);
         if (!(toggle instanceof Element)) return [];
-        const fastEnabled = toggle.getAttribute('data-fast-mode-enabled') === 'true';
+        const fastEnabled = isIntegratedFastModeEnabled(toggle);
         return [
           {
             id: 'speed-standard',
@@ -14224,6 +14235,7 @@ form.w-full[data-type="unified-composer"] {
       const refreshChatWorkModelCatalogsOnce = async ({ hideUi = true } = {}) => {
         const profiles = {};
         let initialMode = window.getNativeChatWorkSurfaceMode?.() || '';
+        const initialActiveModelConfigId = window.__activeModelConfigId || '';
 
         window.triggerNativeNewConversationButton?.();
         await sleepAsync(500);
@@ -14239,6 +14251,8 @@ form.w-full[data-type="unified-composer"] {
             profiles,
           };
         }
+        const initialCatalog = MODEL_CATALOG_BY_PROFILE[getProfileForChatWorkMode(initialMode)];
+        let refreshResult;
 
         try {
           for (const mode of ['chat', 'work']) {
@@ -14278,7 +14292,7 @@ form.w-full[data-type="unified-composer"] {
                   ? profiles.chat
                   : null;
 
-          return {
+          refreshResult = {
             ...(preferredResult || {}),
             ok: failures.length === 0,
             error: firstFailure?.error || '',
@@ -14302,7 +14316,7 @@ form.w-full[data-type="unified-composer"] {
             await sleepAsync(200);
             restored = await window.selectNativeChatWorkSurfaceMode?.(initialMode, 3000);
             if (restored) {
-              await waitForStableNativeChatWorkSurface(initialMode, {
+              restored = await waitForStableNativeChatWorkSurface(initialMode, {
                 timeout: 4000,
                 stableMs: 350,
               });
@@ -14310,17 +14324,26 @@ form.w-full[data-type="unified-composer"] {
           }
 
           const initialResult = profiles[initialMode];
-          if (initialResult?.ok && initialResult.modelCatalog) {
-            await persistScrapedModelCatalog(initialResult.modelCatalog, {
-              activeModelConfigId: initialResult.activeModelConfigId || '',
+          const restoredCatalog = initialResult?.ok ? initialResult.modelCatalog : initialCatalog;
+          const restoredActiveModelConfigId = initialResult?.ok
+            ? initialResult.activeModelConfigId || ''
+            : initialActiveModelConfigId;
+          if (restored && restoredCatalog) {
+            await persistScrapedModelCatalog(restoredCatalog, {
+              activeModelConfigId: restoredActiveModelConfigId,
               profile: initialMode,
               waitForStorage: true,
             });
-            setCachedActiveModelConfigId(initialResult.activeModelConfigId || '');
+            if (restoredActiveModelConfigId) setCachedActiveModelConfigId(restoredActiveModelConfigId);
+          }
+          if (!restored && refreshResult) {
+            refreshResult.ok = false;
+            refreshResult.error = 'CHAT_WORK_INITIAL_MODE_RESTORE_FAILED';
           }
 
           await collapseOpenModelPickerUiAfterScrape();
         }
+        return refreshResult;
       };
 
       const getConfigureClickTargets = (configureItem) => {
@@ -14847,7 +14870,7 @@ form.w-full[data-type="unified-composer"] {
           if (!state || !isIntegratedComposerMenu(state.main)) return false;
           const toggle = getIntegratedSpeedToggle(state.main);
           if (!(toggle instanceof Element)) return false;
-          const before = toggle.getAttribute('data-fast-mode-enabled') === 'true';
+          const before = isIntegratedFastModeEnabled(toggle);
           if (!hideUi && window.gsap) flashMenuItem(toggle);
           if (!hideUi) await sleepAsync(DELAY_ACTIVATE_TARGET_MS);
           // The integrated Speed control is a Radix menuitemcheckbox.  Its
@@ -14861,7 +14884,7 @@ form.w-full[data-type="unified-composer"] {
             () => {
               const current = getIntegratedSpeedToggle(getVisibleModelMenuState().main);
               if (!(current instanceof Element)) return null;
-              const next = current.getAttribute('data-fast-mode-enabled') === 'true';
+              const next = isIntegratedFastModeEnabled(current);
               return next !== before ? current : null;
             },
             { timeout: 1200, interval: 35 },

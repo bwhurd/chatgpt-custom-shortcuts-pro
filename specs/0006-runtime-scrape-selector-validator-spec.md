@@ -102,6 +102,8 @@ The fast catalogue retains all actions and appends production owner, shared-reso
 
 For a fresh complete `validate-wide --probe-shortcuts` invocation, reserve its run folder and prepare the existing disposable two-turn audit fixture before the wide scrape. Persist setup intent/checkpoints before each prompt, require the owned fixture's two user and two assistant turns, and carry the exact ownership record through capture, manifest writing and probes. Reuse the reserved folder; an interruption leaves its recovery checkpoint there. This opt-in path does not fall back to fixed conversations or older evidence. The routine prompt-free path below retains its static fixture selection.
 
+Targeted `probe-shortcuts` selections whose `activationProbeSetup` depends on conversation content, including `clipboard-entire-conversation`, must prepare and verify the same audit-owned two-turn fixture before activation. This keeps a copy-all probe off the blank home page and prevents it from reading a user's conversation.
+
 The primary validation fixture for `scrape-wide` is:
 
 `https://chatgpt.com/c/69ea4723-7070-83ea-a069-89aaa4e6f9a1`

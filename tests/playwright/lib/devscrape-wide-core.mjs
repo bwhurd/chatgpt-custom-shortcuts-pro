@@ -146,7 +146,7 @@ export function requiresAuditOwnedTwoTurnFixture(options = {}) {
     if (actionId === NEW_CONVERSATION_ACTION_ID) return true;
     const setup = String(shortcutById.get(actionId)?.activationProbeSetup || '');
     return (
-      ['scroll-from-top', 'scroll-from-bottom'].includes(setup) ||
+      ['scroll-from-top', 'scroll-from-bottom', 'clipboard-entire-conversation'].includes(setup) ||
       setup.startsWith('message-scroll-')
     );
   });

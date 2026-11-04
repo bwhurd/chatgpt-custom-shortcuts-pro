@@ -6,6 +6,14 @@ If you don’t want to wait, go to the [CGCSP Git repo](https://github.com/bwhur
 
 ---
 
+#### 11.03.2026
+- Fixed: Model list refresh recognizes ChatGPT's current model button and Work speed control.
+- Fixed: Partial model refreshes retain the starting mode's last valid catalog and report scan or restoration errors.
+- Fixed: Model refresh finds ChatGPT tabs when Chrome hides their URLs and gives reload guidance for stale extension connections.
+
+#### 10.21.2026
+- Fixed: Select + Copy All Messages excludes hidden previous conversations and continues loading longer histories before copying.
+
 #### 10.15.2026
 - Fixed: Move Top Bar To Bottom no longer darkens the conversation background in light mode.
 - Fixed: Share shortcut opens ChatGPT's current sharing control.
