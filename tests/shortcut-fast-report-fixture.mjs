@@ -37,7 +37,8 @@ assert.throws(
   'Duplicate specialized picker anchors are fatal source ambiguity',
 );
 
-const registryAction = '      shortcutKeyActivateInput: function activateInput() {';
+const registryAction =
+  '      shortcutKeyActivateInput: function activateInput({ seamTraceToken } = {}) {';
 assert.ok(content.includes(registryAction));
 const duplicateRegistryAction = content.replace(
   registryAction,

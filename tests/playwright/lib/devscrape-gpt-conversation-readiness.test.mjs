@@ -105,3 +105,57 @@ test('GPT conversation preparation uses bounded semantic readiness and retains i
   );
   assert.doesNotMatch(preparation, /networkidle|waitForTimeout/);
 });
+
+test('fresh audit fixture verifies Chat mode and blank composer before sending prompts', async () => {
+  const source = await readFile(new URL('./devscrape-wide-core.mjs', import.meta.url), 'utf8');
+  const start = source.indexOf('async function createAuditOwnedFixtureConversation(');
+  const end = source.indexOf('\nexport async function prepareFreshAuditOwnedFixture(', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const preparation = source.slice(start, end);
+  const modeCheck = preparation.indexOf('ensureChatModeForComposerToolProbe(page)');
+  const promptLoop = preparation.indexOf('for (let index = 0; index < prompts.length; index += 1)');
+
+  assert.ok(modeCheck >= 0 && promptLoop > modeCheck);
+  assert.match(preparation, /composerMode\.chatPressed !== true/);
+  assert.match(preparation, /composerMode\.workPressed !== false/);
+  assert.match(preparation, /Chat mode selection changed the blank audit chat/);
+  assert.match(preparation, /checkpoint\.fixtureComposerMode = \{[\s\S]*?mode: 'chat'/);
+  assert.match(
+    preparation,
+    /index === 0 \? CODEBOX_RESPONSE_TIMEOUT_MS : AUDIT_FIXTURE_WEB_RESPONSE_TIMEOUT_MS/,
+  );
+  assert.match(preparation, /checkpoint\.currentCase\.responseTimeoutMs = responseTimeoutMs/);
+  assert.match(preparation, /timeoutMs: responseTimeoutMs/);
+
+  const waitStart = source.indexOf('async function waitForAssistantResponseCompletion(');
+  const waitEnd = source.indexOf(
+    '\nasync function createAuditOwnedFixtureConversation(',
+    waitStart,
+  );
+  assert.notEqual(waitStart, -1);
+  assert.notEqual(waitEnd, -1);
+  const responseWait = source.slice(waitStart, waitEnd);
+  assert.match(responseWait, /timeoutMs = 60000/);
+  assert.match(responseWait, /\{ timeout: timeoutMs \}/);
+  assert.match(responseWait, /returnDiagnostics \? diagnostic : completionPredicateSatisfied/);
+  assert.match(responseWait, /assistantTextLength: latestText\.length/);
+  assert.match(responseWait, /composerButtons: visibleButtonSummary\(visibleComposer\)/);
+  assert.match(responseWait, /assistantActionButtons: visibleButtonSummary\(responseTurn\)/);
+  assert.match(
+    responseWait,
+    /const assistantBusy = latest\?\.getAttribute\('aria-busy'\) === 'true'/,
+  );
+  assert.match(responseWait, /assistantAriaBusy: assistantBusy/);
+  assert.match(responseWait, /responseActionControlsReady,/);
+  assert.match(responseWait, /responseActionControlsReady = Array\.from\([\s\S]*?\)\.some\(/);
+  assert.match(
+    responseWait,
+    /!assistantBusy &&\s*!stopVisible &&\s*\(sendReady \|\| responseCompleteControlVisible \|\| responseActionControlsReady\)/,
+  );
+  assert.match(responseWait, /stopVisible,/);
+  assert.match(responseWait, /sendReady,/);
+  assert.doesNotMatch(responseWait, /assistantText:\s*latestRawText/);
+  assert.match(preparation, /responseWaitDiagnostics = error\?\.responseWaitDiagnostics/);
+  assert.match(preparation, /phase = 'response-timeout'/);
+});

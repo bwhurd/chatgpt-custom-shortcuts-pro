@@ -39,7 +39,6 @@ const OPTIONS_DEFAULTS = {
 
   // === Additional keys from 222s ===
   shortcutKeyRegenerateTryAgain: 'r',
-  shortcutKeyRegenerateAskToChangeResponse: '',
   shortcutKeyMoreDotsReadAloud: '',
   shortcutKeyMoreDotsBranchInNewChat: '',
   shortcutKeyThinkingLight: '',
@@ -130,6 +129,7 @@ const OPTIONS_DEFAULTS = {
   rememberSidebarScrollPositionCheckbox: false, // temporarily hard-disabled; keep key for back-compat
   popupSlimSidebarOpacityValue: '0.0',
   fadeSlimSidebarEnabled: false,
+  showMiniSidebarUsagePercentagesEnabled: false,
   enableSendWithControlEnterCheckbox: true,
   enableStopWithControlBackspaceCheckbox: true,
   hideArrowButtonsCheckbox: true,
@@ -469,6 +469,7 @@ if (typeof OptionsSync === 'undefined') {
         delete stored.shortcutKeyShowShortcuts;
         delete stored.shortcutKeyPreviousThread;
         delete stored.shortcutKeyNextThread;
+        delete stored.shortcutKeyRegenerateAskToChangeResponse;
       },
 
       // 9) Remove anything truly unused (keep it last)

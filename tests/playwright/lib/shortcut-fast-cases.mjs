@@ -60,7 +60,7 @@ export const FAST_CASES = [
     type: 'menu-cascade',
     fixture: 'composer-tools',
     fixtureCode: 'KeyU',
-    fixtureIcon: '<svg><path d="M7.99994 14.6888" /><path d="M9.9998 18.3614" /></svg>',
+    fixtureIcon: '<svg><path d="M8 14.691667" /><path d="M7.99994 14.6888" /></svg>',
     parallelSafe: true,
   },
   ...[
@@ -85,13 +85,6 @@ export const FAST_CASES = [
     actionId: 'shortcutKeyRegenerateTryAgain',
     type: 'response-menu',
     fixture: 'response',
-    parallelSafe: true,
-  },
-  {
-    actionId: 'shortcutKeyRegenerateAskToChangeResponse',
-    type: 'response-menu',
-    fixture: 'response',
-    fixtureCode: 'KeyD',
     parallelSafe: true,
   },
   {
@@ -220,9 +213,9 @@ export const FAST_CASES = [
     type: 'menu-cascade',
     fixture: 'composer-tools',
     fixtureCode: 'Backquote',
-    fixtureQuery: 'study',
-    fixturePillIconId: 'book-open-light-20',
-    fixtureIcon: '<svg><use href="#book-open-light-20"></use></svg>',
+    fixtureQuery: '@study',
+    fixturePillIconId: 'codex-icon-book-open-light-16',
+    fixtureIcon: '<svg><use href="#codex-icon-book-open-light-20"></use></svg>',
     parallelSafe: true,
   },
   {
@@ -387,7 +380,6 @@ const DEFERRED_FAMILIES = [
   {
     ids: [
       'shortcutKeyRegenerateTryAgain',
-      'shortcutKeyRegenerateAskToChangeResponse',
       'shortcutKeyMoreDotsBranchInNewChat',
       'shortcutKeyNewGptConversation',
     ],
@@ -1350,11 +1342,10 @@ export async function extractFastRuntime(content, actionId, { searchModuleSource
     extra.push(`const ${content.slice(menuDelays.start, menuDelays.end)};`);
     extra.push(func('getComposerTopEdge'), func('isAboveComposer'));
     const start = named('isFullyVisibleAboveComposer', 'FunctionDeclaration').start;
-    const end = named('runRadixMenuActionFocusInputByName', 'FunctionDeclaration').end;
+    const end = named('clickLowestSvgThenSubItemSvg', 'FunctionDeclaration').end;
     extra.push(content.slice(start, end));
     const actionName = {
       shortcutKeyRegenerateTryAgain: 'runRegenerateTryAgainShortcut',
-      shortcutKeyRegenerateAskToChangeResponse: 'runRegenerateAskToChangeResponseShortcut',
       shortcutKeyMoreDotsBranchInNewChat: 'runBranchInNewChatShortcut',
     }[actionId];
     extra.push(func(actionName));

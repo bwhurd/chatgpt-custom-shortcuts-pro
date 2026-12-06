@@ -27,6 +27,7 @@ const invocationId = randomUUID();
 let sourceFingerprint = null;
 let runFolder = null;
 let captureExitCode = null;
+let probeShortcuts = false;
 
 async function ensureLocalOutputDirectory(relativePath) {
   const realRoot = await realpath(root);
@@ -200,8 +201,43 @@ try {
     await unlink(file).catch((error) => {
       if (error.code !== 'ENOENT') throw error;
     });
-  if (args.some((arg) => arg !== '--probe-shortcuts'))
-    throw new Error('Use npm run check:current-page [-- --probe-shortcuts].');
+  const deferredActivationActionIds = [];
+  const shortcutActionIds = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--probe-shortcuts') {
+      if (probeShortcuts) throw new Error('--probe-shortcuts may be supplied only once.');
+      probeShortcuts = true;
+      continue;
+    }
+    if (arg === '--defer-shortcut-action-id') {
+      const actionId = args[index + 1];
+      if (!actionId || actionId.startsWith('--') || /\s/.test(actionId)) {
+        throw new Error('--defer-shortcut-action-id requires one shortcut action ID.');
+      }
+      deferredActivationActionIds.push(actionId);
+      index += 1;
+      continue;
+    }
+    if (arg === '--shortcut-action-id') {
+      const actionId = args[index + 1];
+      if (!actionId || actionId.startsWith('--') || !/^shortcutKey[A-Za-z0-9]+$/.test(actionId)) {
+        throw new Error('--shortcut-action-id requires one shortcut action ID.');
+      }
+      shortcutActionIds.push(actionId);
+      index += 1;
+      continue;
+    }
+    throw new Error(
+      'Use npm run check:current-page -- --probe-shortcuts [--shortcut-action-id <actionId> ...] [--defer-shortcut-action-id <actionId> ...].',
+    );
+  }
+  if (shortcutActionIds.length && !probeShortcuts) {
+    throw new Error('--shortcut-action-id requires --probe-shortcuts.');
+  }
+  if (deferredActivationActionIds.length && !probeShortcuts) {
+    throw new Error('--defer-shortcut-action-id requires --probe-shortcuts.');
+  }
   if (process.env.CI || process.platform !== 'win32')
     throw new Error(
       'Authenticated current-page validation requires the local Windows Chrome profile; it does not run in GitHub Actions.',
@@ -232,7 +268,7 @@ try {
       '--no-open-report',
       '--current-page-parent-invocation-id',
       invocationId,
-      ...(args.includes('--probe-shortcuts') ? args : ['--prepare-capture-only']),
+      ...(probeShortcuts ? args : ['--prepare-capture-only']),
     ],
     { suppressStdoutLinePrefix: captureResultPrefix },
   );
@@ -290,7 +326,7 @@ await writeFile(
       sourceFingerprint,
       runFolder,
       captureExitCode,
-      probeShortcuts: args.includes('--probe-shortcuts'),
+      probeShortcuts,
       validationReport: written.json,
       currentPageValidation,
     },

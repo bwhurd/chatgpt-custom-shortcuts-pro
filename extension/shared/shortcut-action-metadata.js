@@ -106,18 +106,6 @@
       });
     }
 
-    function byInputName(targetId, inputName, options = {}) {
-      return freezeDescriptor({
-        targetId,
-        kind: 'input-name',
-        identifier: options.identifier || `name=${inputName}`,
-        searchNeedles: options.searchNeedles || `name="${inputName}"`,
-        matchGroups: options.matchGroups,
-        uiStateRefs: options.uiStateRefs,
-        notes: options.notes,
-      });
-    }
-
     function byIconToken(targetId, tokens, options = {}) {
       const tokenList = unique(tokens);
       return freezeDescriptor({
@@ -269,8 +257,17 @@
     }
 
     const TARGET_DESCRIPTORS = Object.freeze([
+      byId('native-sidebar-home-peek-control', 'native-sidebar-home-peek-control', {
+        matchGroups: [
+          ['data-sidebar-destination="builtin:home"', 'data-slate-sidebar-peek-area="home"'],
+        ],
+        uiStateRefs: ['sidebar-collapsed-body'],
+        notes:
+          'When the app-shell rail is collapsed, click the observed Home destination to expose the mini header sidebar toggle.',
+      }),
       byMenuChain('native-sidebar-toggle-control', 'native-sidebar-toggle-control', {
         matchGroups: [
+          ['aria-label="Toggle sidebar"', 'aria-controls="app-shell-sidebar"'],
           ['data-app-shell-sidebar-trigger="true"'],
           ['aria-controls="app-shell-sidebar"'],
           ['data-testid="close-sidebar-button"'],
@@ -411,13 +408,7 @@
             'aria-label="Stop"',
           ],
           matchGroups: [
-            [
-              '<form',
-              'contenteditable="true"',
-              'role="textbox"',
-              'type="button"',
-              'M4.5 5.75C4.5 5.05964',
-            ],
+            ['<form', 'contenteditable="true"', 'role="textbox"', 'M4.5 5.75C4.5 5.05964'],
             ['data-testid="stop-button"'],
             ['data-test-id="stop-button"'],
             ['aria-label="Stop"'],
@@ -425,13 +416,13 @@
           uiStateRefs: ['probe-stop-button'],
           probeOnly: true,
           notes:
-            'The current native Stop control is a visible type=button with the captured Stop glyph inside the composer form; legacy stop test ids and label remain supported.',
+            'The current native Stop control is the captured Stop glyph inside the composer form; legacy stop test ids and label remain supported.',
         },
       ),
       bySelectorList(
         'create-new-chat-button',
         [
-          'button:has(svg path[d^="M8.16675 2.50127"])',
+          'button[data-initial-home-action="new-chat"]:has(svg path[d^="M8.16675 2.50127"])',
           '[data-app-shell-titlebar] button:has(svg path[d^="M6.33325 1.80763"])',
           'a[data-testid="create-new-chat-button"]',
           'button[data-testid="create-new-chat-button"]',
@@ -439,7 +430,7 @@
         ],
         {
           matchGroups: [
-            ['<button', 'M8.16675 2.50127'],
+            ['<button', 'data-initial-home-action="new-chat"', 'M8.16675 2.50127'],
             ['data-app-shell-titlebar', '<button', 'M6.33325 1.80763'],
             ['<a', 'data-testid="create-new-chat-button"'],
             ['<button', 'data-testid="create-new-chat-button"'],
@@ -447,7 +438,7 @@
           ],
           uiStateRefs: ['sidebar-collapsed-body', 'sidebar-expanded-body'],
           notes:
-            'Generic new-chat action: prefer the current SVG path, then scoped titlebar and data-testid fallbacks; excludes project-row action buttons.',
+            'Generic new-chat action: prefer the observed data-initial-home-action control because project actions can reuse its SVG path, then use scoped titlebar and data-testid fallbacks.',
         },
       ),
       bySelectorList('chat-work-surface-toggle', chatWorkSurfaceToggleSelectors, {
@@ -561,11 +552,19 @@
       bySelectorList(
         'assistant-web-regenerate-trigger',
         [
+          '.turn-action-controls button[aria-label="More actions"][aria-haspopup="menu"]:has(svg use[href$="#codex-icon-ellipsis-horizontal-light-16"])',
           '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#arrows-clockwise-rotate-lg-light-16"])',
           '.turn-action-controls button[aria-haspopup="menu"]:has(svg path[d^="M14.0219 8.22363"])',
         ],
         {
           matchGroups: [
+            [
+              'turn-action-controls',
+              '<button',
+              'aria-label="More actions"',
+              'aria-haspopup="menu"',
+              'codex-icon-ellipsis-horizontal-light-16',
+            ],
             [
               'turn-action-controls',
               '<button',
@@ -580,34 +579,40 @@
       bySelectorList(
         'assistant-web-regenerate-item-try-again',
         [
+          '[role="menu"] [role="menuitem"]:has(svg use[href$="#codex-icon-arrows-clockwise-rotate-lg-light-16"])',
           '[role="menu"] [role="menuitem"]:has(svg use[href$="#arrows-clockwise-rotate-lg-light-16"])',
           '[role="menu"] [role="menuitem"]:has(svg path[d^="M14.0219 8.22363"])',
         ],
         {
           matchGroups: [
+            ['role="menu"', 'role="menuitem"', 'codex-icon-arrows-clockwise-rotate-lg-light-16'],
             ['role="menu"', 'role="menuitem"', 'arrows-clockwise-rotate-lg-light-16'],
             ['role="menu"', 'role="menuitem"', 'M14.0219 8.22363'],
           ],
           uiStateRefs: ['assistant-web-regenerate-menu-copy', 'assistant-web-regenerate-menu'],
         },
       ),
-      byInputName('assistant-web-regenerate-input', 'contextual-retry-feedback', {
-        uiStateRefs: ['assistant-web-regenerate-menu-copy', 'assistant-web-regenerate-menu'],
-      }),
       bySelectorList(
         'assistant-more-actions-trigger',
         [
+          '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#codex-icon-ellipsis-horizontal-light-16"])',
           '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#ellipsis-horizontal-light-16"])',
           '.turn-action-controls button[aria-haspopup="menu"]:has(svg path[d^="M3.33362 6.80811"])',
         ],
         {
           identifier:
-            '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#ellipsis-horizontal-light-16"]) | .turn-action-controls button[aria-haspopup="menu"]:has(svg path[d^="M3.33362 6.80811"])',
+            '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#codex-icon-ellipsis-horizontal-light-16"]) | .turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#ellipsis-horizontal-light-16"]) | .turn-action-controls button[aria-haspopup="menu"]:has(svg path[d^="M3.33362 6.80811"])',
           searchNeedles: [
+            '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#codex-icon-ellipsis-horizontal-light-16"])',
             '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#ellipsis-horizontal-light-16"])',
             '.turn-action-controls button[aria-haspopup="menu"]:has(svg path[d^="M3.33362 6.80811"])',
           ],
           matchGroups: [
+            [
+              'turn-action-controls',
+              'aria-haspopup="menu"',
+              'codex-icon-ellipsis-horizontal-light-16',
+            ],
             ['turn-action-controls', 'aria-haspopup="menu"', 'ellipsis-horizontal-light-16'],
             ['turn-action-controls', 'aria-haspopup="menu"', 'M3.33362 6.80811'],
           ],
@@ -630,17 +635,20 @@
       bySelectorList(
         'assistant-more-actions-branch',
         [
+          '[role="menu"][data-state="open"] [role="menuitem"]:has(svg use[href$="#codex-icon-branch-light-16"])',
           '[role="menu"][data-state="open"] [role="menuitem"]:has(svg use[href$="#branch-light-16"])',
           '[role="menu"][data-state="open"] [role="menuitem"]:has(svg path[d^="M11.6672 1.97461"])',
         ],
         {
           identifier:
-            '[role="menu"][data-state="open"] [role="menuitem"]:has(svg use[href$="#branch-light-16"]) | [role="menu"][data-state="open"] [role="menuitem"]:has(svg path[d^="M11.6672 1.97461"])',
+            '[role="menu"][data-state="open"] [role="menuitem"]:has(svg use[href$="#codex-icon-branch-light-16"]) | [role="menu"][data-state="open"] [role="menuitem"]:has(svg use[href$="#branch-light-16"]) | [role="menu"][data-state="open"] [role="menuitem"]:has(svg path[d^="M11.6672 1.97461"])',
           searchNeedles: [
+            '[role="menu"][data-state="open"] [role="menuitem"]:has(svg use[href$="#codex-icon-branch-light-16"])',
             '[role="menu"][data-state="open"] [role="menuitem"]:has(svg use[href$="#branch-light-16"])',
             '[role="menu"][data-state="open"] [role="menuitem"]:has(svg path[d^="M11.6672 1.97461"])',
           ],
           matchGroups: [
+            ['role="menu"', 'data-state="open"', 'role="menuitem"', 'codex-icon-branch-light-16'],
             ['role="menu"', 'data-state="open"', 'role="menuitem"', 'branch-light-16'],
             ['role="menu"', 'data-state="open"', 'role="menuitem"', 'M11.6672 1.97461'],
           ],
@@ -651,16 +659,23 @@
       ),
       byIconToken(
         'temporary-chat-button',
-        ['#chat-bubble-dashed-light-20', '#chat-bubble-checkmark-dashed-light-20'],
+        [
+          '#codex-icon-incognito-light-16',
+          '#codex-icon-incognito-light-20',
+          '#chat-bubble-dashed-light-20',
+          '#chat-bubble-checkmark-dashed-light-20',
+        ],
         {
           matchGroups: [
+            ['#codex-icon-incognito-light-16'],
+            ['#codex-icon-incognito-light-20'],
             ['#chat-bubble-dashed-light-20'],
             ['#chat-bubble-checkmark-dashed-light-20'],
           ],
           uiStateRefs: ['probe-temporary-chat'],
           probeOnly: true,
           notes:
-            'Identified by the current dashed-chat sprite in either observed toggle state on a blank new Chat conversation.',
+            'Identified by the current Codex Incognito sprite at either rendered size or the previously observed dashed-chat sprites on a blank new Chat conversation.',
         },
       ),
       byIconToken('composer-web-search-action', 'M12 2c5.522', {
@@ -686,6 +701,8 @@
       bySelectorList(
         'dictate-start-button',
         [
+          'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#codex-icon-microphone-light-16"])',
+          'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#codex-icon-microphone-light-20"])',
           'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#microphone-light-16"])',
           'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#microphone-light-20"])',
           'form[data-thread-find-composer="true"] button:has(svg path[d^="M12.4584 8.96973"])',
@@ -693,6 +710,20 @@
         ],
         {
           matchGroups: [
+            [
+              '<form',
+              'data-chatgpt-composer',
+              'data-thread-find-composer="true"',
+              '<button',
+              '#codex-icon-microphone-light-16',
+            ],
+            [
+              '<form',
+              'data-chatgpt-composer',
+              'data-thread-find-composer="true"',
+              '<button',
+              '#codex-icon-microphone-light-20',
+            ],
             [
               '<form',
               'data-chatgpt-composer',
@@ -712,18 +743,36 @@
           ],
           uiStateRefs: ['probe-blank-chat-dictate-start'],
           notes:
-            'The current Dictate button uses the observed microphone-light-16 or microphone-light-20 SVG symbol inside the composer form that carries both current composer markers. Older observed SVG path selectors remain as fallbacks; Start Voice and composer-send controls are excluded without localized labels.',
+            'The current Dictate button uses the observed Codex microphone-light-16 or microphone-light-20 SVG symbol inside the composer form that carries both current composer markers. Older observed SVG path selectors remain as fallbacks; Start Voice and composer-send controls are excluded without localized labels.',
         },
       ),
       bySelectorList(
         'dictate-submit-button',
         [
+          'form[data-chatgpt-composer][data-thread-find-composer="true"]:has(svg use[href$="#codex-icon-xmark-lg-regular-16"]):has(svg path[d^="M4.5 5.75C4.5 5.05964"]) button:has(svg path[d^="M9.33467 16.6663"])',
+          'form[data-chatgpt-composer][data-thread-find-composer="true"]:has(svg use[href$="#codex-icon-xmark-lg-light-20"]):has(svg path[d^="M4.5 5.75C4.5 5.05964"]) button:has(svg path[d^="M9.33467 16.6663"])',
           'form[data-chatgpt-composer][data-thread-find-composer="true"]:has(svg use[href$="#xmark-lg-light-20"]):has(svg use[href$="#stop-fill-light-20"]) button:has(svg use[href$="#arrow-up-lg-light-20"])',
           'form[data-thread-find-composer="true"] button[type="button"]:has(svg path[d^="M9.31697 3.08317"])',
           'form[data-chatgpt-composer] button[type="button"]:has(svg path[d^="M9.31697 3.08317"])',
         ],
         {
           matchGroups: [
+            [
+              '<form',
+              'data-chatgpt-composer',
+              'data-thread-find-composer="true"',
+              '#codex-icon-xmark-lg-regular-16',
+              'M4.5 5.75C4.5 5.05964',
+              'M9.33467 16.6663',
+            ],
+            [
+              '<form',
+              'data-chatgpt-composer',
+              'data-thread-find-composer="true"',
+              '#codex-icon-xmark-lg-light-20',
+              'M4.5 5.75C4.5 5.05964',
+              'M9.33467 16.6663',
+            ],
             [
               '<form',
               'data-chatgpt-composer',
@@ -744,18 +793,25 @@
           ],
           uiStateRefs: ['topbar-bottom-disabled-thread-bottom', 'probe-active-dictation-controls'],
           notes:
-            'The active Dictation Transcribe-and-send control uses the observed arrow-up-lg-light-20 symbol only when the same current composer also contains both observed Cancel (xmark-lg-light-20) and Stop (stop-fill-light-20) symbols; this excludes the ordinary Send button. The older type=button SVG path selectors remain as fallbacks, and the current symbol selector does not require a type attribute.',
+            'The active Dictation Transcribe-and-send control uses the observed current Send path only when the same current composer also contains the Codex Cancel symbol and Stop path; the older symbol and path families remain compatibility fallbacks.',
         },
       ),
       bySelectorList(
         'stop-dictation-button',
         [
+          'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg path[d^="M4.5 5.75C4.5 5.05964"])',
           'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#stop-fill-light-20"])',
           'form[data-thread-find-composer="true"] button[type="button"]:has(svg path[d^="M13.0834 3.91846"])',
           'form[data-chatgpt-composer] button[type="button"]:has(svg path[d^="M13.0834 3.91846"])',
         ],
         {
           matchGroups: [
+            [
+              '<form',
+              'data-chatgpt-composer',
+              'data-thread-find-composer="true"',
+              'M4.5 5.75C4.5 5.05964',
+            ],
             [
               '<form',
               'data-chatgpt-composer',
@@ -774,18 +830,34 @@
           ],
           uiStateRefs: ['probe-active-dictation-controls'],
           notes:
-            'The active Dictation Stop control uses the observed stop-fill-light-20 SVG symbol inside the composer form carrying both current composer markers. The older type=button SVG path selectors remain as fallbacks; the current symbol selector does not require a type attribute.',
+            'The active Dictation Stop control uses the observed current Stop path inside the composer form carrying both current markers. The older symbol and path selectors remain compatibility fallbacks.',
         },
       ),
       bySelectorList(
         'cancel-dictation-button',
         [
+          'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#codex-icon-xmark-lg-regular-16"])',
+          'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#codex-icon-xmark-lg-light-20"])',
           'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#xmark-lg-light-20"])',
           'form[data-thread-find-composer="true"] button[type="button"]:has(svg path[d^="M14.779 4.27903"])',
           'form[data-chatgpt-composer] button[type="button"]:has(svg path[d^="M14.779 4.27903"])',
         ],
         {
           matchGroups: [
+            [
+              '<form',
+              'data-chatgpt-composer',
+              'data-thread-find-composer="true"',
+              '<button',
+              '#codex-icon-xmark-lg-regular-16',
+            ],
+            [
+              '<form',
+              'data-chatgpt-composer',
+              'data-thread-find-composer="true"',
+              '<button',
+              '#codex-icon-xmark-lg-light-20',
+            ],
             [
               '<form',
               'data-chatgpt-composer',
@@ -804,20 +876,30 @@
           ],
           uiStateRefs: ['topbar-bottom-disabled-thread-bottom', 'probe-active-dictation-controls'],
           notes:
-            'The active Dictation Cancel control uses the observed xmark-lg-light-20 SVG symbol inside the composer form carrying both current composer markers. The older type=button SVG path selectors remain as fallbacks; the current symbol selector does not require a type attribute.',
+            'The active Dictation Cancel control uses the observed Codex xmark-lg symbol at either rendered size inside the composer form carrying both current markers. The older symbol and path selectors remain compatibility fallbacks.',
         },
       ),
       bySelectorList(
         'share-chat-button',
         [
+          '[data-testid="app-shell-header-context-menu-surface"] button:has(svg use[href$="#codex-icon-arrow-up-open-base-light-20"])',
+          '[data-testid="app-shell-header-context-menu-surface"] button:has(svg use[href$="#codex-icon-arrow-up-open-base-light-16"])',
           '[data-testid="app-shell-header-context-menu-surface"] > [data-app-shell-header-obstacle="true"] button:has(svg use[href$="#arrow-up-open-base-light-20"])',
           '[data-testid="app-shell-header-context-menu-surface"] > [data-app-shell-header-obstacle="true"] button:has(svg use[href$="#arrow-up-open-base-light-16"])',
           '[data-testid="app-shell-header-context-menu-surface"] > [data-app-shell-header-obstacle="true"] button:has(svg path[d^="M13.3337"])',
         ],
         {
           identifier:
-            'header-obstacle-icon=#arrow-up-open-base-light-20|#arrow-up-open-base-light-16|legacy-path=M13.3337',
+            'header-surface-icon=#codex-icon-arrow-up-open-base-light-20|#codex-icon-arrow-up-open-base-light-16|legacy-header-obstacle-icons=#arrow-up-open-base-light-20|#arrow-up-open-base-light-16|legacy-path=M13.3337',
           matchGroups: [
+            [
+              'data-testid="app-shell-header-context-menu-surface"',
+              '#codex-icon-arrow-up-open-base-light-20',
+            ],
+            [
+              'data-testid="app-shell-header-context-menu-surface"',
+              '#codex-icon-arrow-up-open-base-light-16',
+            ],
             [
               'data-testid="app-shell-header-context-menu-surface"',
               'data-app-shell-header-obstacle="true"',
@@ -834,25 +916,26 @@
               'M13.3337',
             ],
           ],
-          uiStateRefs: ['topbar-bottom-disabled-header-area'],
+          uiStateRefs: ['topbar-bottom-disabled-header-area', 'sidebar-expanded-body'],
           notes:
-            'Share button inside the app-shell header obstacle, identified by the observed arrow-up-open 20 or 16 SVG sprite with the previous path prefix retained as a compatibility fallback; neither selector depends on a localized accessible name.',
+            'Share button inside the app-shell header surface or expanded sidebar body, identified by the observed codex-prefixed arrow-up-open 20 or 16 SVG sprite; older header-obstacle sprite and path selectors remain compatibility fallbacks.',
         },
       ),
       byIconToken(
         'composer-add-photos-files-action',
-        ['M7.99994 14.6888', 'M9.9998 18.3614', 'M6.1416 10.1663'],
+        ['M8 14.691667', 'M7.99994 14.6888', 'M9.9998 18.3614', 'M6.1416 10.1663'],
         {
           identifier:
-            'composer-menu-item-icon=M7.99994 14.6888|M9.9998 18.3614|legacy-path=M6.1416 10.1663',
+            'composer-menu-item-icon=M8 14.691667|M7.99994 14.6888|M9.9998 18.3614|legacy-path=M6.1416 10.1663',
           matchGroups: [
+            ['data-list-navigation-item="true"', 'M8 14.691667'],
             ['data-list-navigation-item="true"', 'M7.99994 14.6888'],
             ['data-list-navigation-item="true"', 'M9.9998 18.3614'],
             ['data-list-navigation-item="true"', 'M6.1416 10.1663'],
           ],
           uiStateRefs: ['composer-add-files-and-more-menu'],
           notes:
-            'The current Add photos and files action is a list-navigation button matched by its observed SVG path prefixes; the previous path prefix remains as a compatibility fallback, and the runtime rejects ambiguous visible matches.',
+            'The current Add photos and files action is a list-navigation button matched by the observed M8 14.691667 SVG path; earlier observed path prefixes remain compatibility fallbacks, and the runtime rejects ambiguous visible matches.',
         },
       ),
       byIconToken(
@@ -1175,8 +1258,11 @@
       }),
       defineShortcutAction({
         actionId: 'shortcutKeyToggleSidebar',
-        targetRefs: ['native-sidebar-toggle-control'],
-        uiStateRefs: targetStateRefs('native-sidebar-toggle-control'),
+        targetRefs: ['native-sidebar-toggle-control', 'native-sidebar-home-peek-control'],
+        uiStateRefs: targetStateRefs(
+          'native-sidebar-toggle-control',
+          'native-sidebar-home-peek-control',
+        ),
         activationProbe: clickTargetProbe('native-sidebar-toggle-control', {
           uiStateRefs: ['sidebar-expanded-body'],
         }),
@@ -1274,17 +1360,6 @@
         activationProbe: clickTargetProbe('assistant-web-regenerate-item-try-again', {
           uiStateRefs: ['assistant-web-regenerate-menu'],
           notes: 'Capture-phase observer prevents the native regenerate action after target click.',
-        }),
-      }),
-      defineShortcutAction({
-        actionId: 'shortcutKeyRegenerateAskToChangeResponse',
-        targetRefs: ['assistant-web-regenerate-trigger', 'assistant-web-regenerate-input'],
-        uiStateRefs: targetStateRefs(
-          'assistant-web-regenerate-trigger',
-          'assistant-web-regenerate-input',
-        ),
-        activationProbe: focusTargetProbe('assistant-web-regenerate-input', {
-          uiStateRefs: ['assistant-web-regenerate-menu'],
         }),
       }),
       defineShortcutAction({
@@ -1535,7 +1610,6 @@
       byTestId,
       byId,
       byAriaControls,
-      byInputName,
       byIconToken,
       byMenuChain,
       manualOnly,

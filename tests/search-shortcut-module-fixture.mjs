@@ -109,7 +109,11 @@ const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
   await page.setContent(
-    '<button id="search"><svg><use href="#magnifying-glass-lg-light-16"></use></svg></button>',
+    '<button id="hidden-search" hidden><svg><use href="#magnifying-glass-lg-light-16"></use></svg></button>' +
+      '<button id="disabled-search" disabled><svg><use href="#magnifying-glass-lg-light-16"></use></svg></button>' +
+      '<button id="aria-disabled-search" aria-disabled="true"><svg><use href="#magnifying-glass-lg-light-16"></use></svg></button>' +
+      '<div inert><button id="inert-search"><svg><use href="#magnifying-glass-lg-light-16"></use></svg></button></div>' +
+      '<button id="search"><svg><use href="#magnifying-glass-lg-light-16"></use></svg></button>',
   );
   await page.addScriptTag({ content: source });
   await page.evaluate(() => {
@@ -134,9 +138,28 @@ try {
         element.click();
         return true;
       },
-      isVisible: (element) =>
-        element.getBoundingClientRect().width > 0 &&
-        getComputedStyle(element).visibility !== 'hidden',
+      isVisible: (element) => {
+        if (
+          !element.isConnected ||
+          element.hidden ||
+          element.getAttribute('aria-disabled') === 'true' ||
+          ('disabled' in element && element.disabled)
+        )
+          return false;
+        let current = element;
+        while (current instanceof HTMLElement) {
+          if (
+            current.hidden ||
+            current.hasAttribute('inert') ||
+            current.getAttribute('aria-hidden') === 'true'
+          )
+            return false;
+          const style = getComputedStyle(current);
+          if (style.display === 'none' || style.visibility === 'hidden') return false;
+          current = current.parentElement;
+        }
+        return element.getBoundingClientRect().width > 0;
+      },
     });
   });
   const ready = await page.evaluate(() => {
@@ -145,8 +168,31 @@ try {
     return { rows, unchanged: before === document.body.innerHTML, clicks: window.clicks.length };
   });
   assert.equal(ready.rows.status, 'ready');
+  assert.equal(ready.rows.candidateCount, 5);
+  assert.equal(ready.rows.eligibleCount, 1);
+  assert.equal(ready.rows.matchingRule, 'named-search-sprites');
   assert.equal(ready.unchanged, true);
   assert.equal(ready.clicks, 0);
+  await page.setContent(
+    '<button id="codex-search"><svg><use href="/cdn/assets/icons-fixture.svg#codex-icon-magnifying-glass-lg-light-16"></use></svg></button>',
+  );
+  const codexReady = await page.evaluate(() => window.actions.inspect().diagnostic);
+  assert.equal(codexReady.status, 'ready');
+  assert.equal(codexReady.candidateCount, 1);
+  assert.equal(codexReady.matchingRule, 'current-codex-search-sprite');
+  assert.equal((await page.evaluate(() => window.actions.run())).status, 'activated');
+  assert.deepEqual(await page.evaluate(() => window.clicks), ['codex-search']);
+  await page.evaluate(() => {
+    window.clicks = [];
+  });
+  await page.setContent(
+    '<button id="search"><svg><use href="#magnifying-glass-lg-light-16"></use></svg></button>',
+  );
+  assert.equal(
+    (await page.evaluate(() => window.actions.inspect().diagnostic)).matchingRule,
+    'named-search-sprites',
+    'the October compatibility symbols remain supported',
+  );
   await page.evaluate(() =>
     document.body.append(document.getElementById('search').cloneNode(true)),
   );

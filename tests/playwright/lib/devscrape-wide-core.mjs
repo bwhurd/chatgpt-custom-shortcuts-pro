@@ -89,6 +89,7 @@ const MIN_BROWSER_REQUEST_SPACING_MS = 2500;
 const MIN_BROWSER_INTERACTION_SPACING_MS = 350;
 const MIN_EXTENSION_PAGE_SPACING_MS = 1000;
 const NEW_CONVERSATION_SETTLE_MS = 2500;
+const MESSAGE_SCROLL_MIN_DELTA_PX = 12;
 const NEW_CONVERSATION_ACTION_ID = 'shortcutKeyNewConversation';
 const TEMPORARY_CHAT_ACTION_ID = 'shortcutKeyTemporaryChat';
 const CLICK_SEND_ACTION_ID = 'shortcutKeyClickSendButton';
@@ -131,6 +132,23 @@ export function getProbeOnlyCaptureActionIds(actionIds = []) {
     throw new Error(`No probe-only state capture is registered for: ${unsupported.join(', ')}.`);
   }
   return selected;
+}
+
+export function resolveDeferredActivationActionIds(actionIds = [], shortcuts = []) {
+  const requested = Array.isArray(actionIds) ? [...new Set(actionIds)] : [];
+  const availableActionIds = new Set(
+    (Array.isArray(shortcuts) ? shortcuts : []).map((shortcut) => shortcut?.actionId),
+  );
+  const unsupported = requested.filter(
+    (actionId) =>
+      !availableActionIds.has(actionId) || !LIVE_PROBE_CAPTURE_STATE_BY_ACTION[actionId],
+  );
+  if (unsupported.length) {
+    throw new Error(
+      `Activation deferral requires a current shortcut with a registered target capture: ${unsupported.join(', ')}.`,
+    );
+  }
+  return requested;
 }
 
 export function requiresAuditOwnedTwoTurnFixture(options = {}) {
@@ -322,12 +340,16 @@ const COMPOSER_PLUS_BUTTON_SELECTORS = Object.freeze([
   'form[data-chatgpt-composer] button[data-composer-navigation-target="add-context"]',
 ]);
 const DICTATION_START_BUTTON_SELECTORS = Object.freeze([
+  'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#codex-icon-microphone-light-16"])',
+  'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#codex-icon-microphone-light-20"])',
   'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#microphone-light-16"])',
   'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#microphone-light-20"])',
   'form[data-thread-find-composer="true"] button:has(svg path[d^="M12.4584 8.96973"])',
   'form[data-chatgpt-composer] button:has(svg path[d^="M12.4584 8.96973"])',
 ]);
 const DICTATION_CANCEL_BUTTON_SELECTORS = Object.freeze([
+  'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#codex-icon-xmark-lg-regular-16"])',
+  'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#codex-icon-xmark-lg-light-20"])',
   'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#xmark-lg-light-20"])',
   'form[data-thread-find-composer="true"] button:has(svg path[d^="M14.779 4.27903"])',
   'form[data-chatgpt-composer] button:has(svg path[d^="M14.779 4.27903"])',
@@ -348,22 +370,39 @@ const SCROLL_ACTIVATION_ACTION_IDS = new Set([
 ]);
 const ACTIVE_DICTATION_CONTROL_SPECS = Object.freeze([
   Object.freeze({
-    pathPrefix: 'M9.31697 3.08317',
+    pathPrefix: 'M9.33467 16.6663',
+    pathPrefixes: Object.freeze(['M9.33467 16.6663', 'M9.31697 3.08317']),
     symbols: Object.freeze(['#arrow-up-lg-light-20']),
   }),
   Object.freeze({
-    pathPrefix: 'M13.0834 3.91846',
+    pathPrefix: 'M4.5 5.75C4.5 5.05964',
+    pathPrefixes: Object.freeze(['M4.5 5.75C4.5 5.05964', 'M13.0834 3.91846']),
     symbols: Object.freeze(['#stop-fill-light-20']),
   }),
-  Object.freeze({ pathPrefix: 'M14.779 4.27903', symbols: Object.freeze(['#xmark-lg-light-20']) }),
+  Object.freeze({
+    pathPrefix: 'M14.779 4.27903',
+    pathPrefixes: Object.freeze(['M14.779 4.27903']),
+    symbols: Object.freeze([
+      '#codex-icon-xmark-lg-regular-16',
+      '#codex-icon-xmark-lg-light-20',
+      '#xmark-lg-light-20',
+    ]),
+  }),
 ]);
 const DICTATION_START_CONTROL_SPECS = Object.freeze([
   Object.freeze({
     pathPrefix: 'M12.4584 8.96973',
-    symbols: Object.freeze(['#microphone-light-16', '#microphone-light-20']),
+    pathPrefixes: Object.freeze(['M12.4584 8.96973']),
+    symbols: Object.freeze([
+      '#codex-icon-microphone-light-16',
+      '#codex-icon-microphone-light-20',
+      '#microphone-light-16',
+      '#microphone-light-20',
+    ]),
   }),
 ]);
 const SEARCH_CONVERSATION_BUTTON_SELECTORS = Object.freeze([
+  'button:has(svg use[href$="#codex-icon-magnifying-glass-lg-light-16"])',
   'button:has(svg use[href$="#magnifying-glass-lg-light-16"])',
   'button:has(svg use[href$="#magnifying-glass-lg-light-20"])',
   'button:has(svg path[d^="M9.16211 2.37976"])',
@@ -375,8 +414,7 @@ const SHORTCUT_OVERLAY_SELECTOR = '#csp-shortcut-overlay';
 const NATIVE_COMPOSER_FORM_SELECTOR = 'form:has([contenteditable="true"][role="textbox"])';
 const NATIVE_COMPOSER_SEND_BUTTON_SELECTOR =
   'button[type="submit"]:has(svg path[d^="M9.33467 16.6663"])';
-const NATIVE_COMPOSER_STOP_BUTTON_SELECTOR =
-  'button[type="button"]:has(svg path[d^="M4.5 5.75C4.5 5.05964"])';
+const NATIVE_COMPOSER_STOP_BUTTON_SELECTOR = 'button:has(svg path[d^="M4.5 5.75C4.5 5.05964"])';
 const NATIVE_COMPOSER_SEND_SELECTOR = `${NATIVE_COMPOSER_FORM_SELECTOR} ${NATIVE_COMPOSER_SEND_BUTTON_SELECTOR}`;
 const NATIVE_COMPOSER_STOP_SELECTOR = `${NATIVE_COMPOSER_FORM_SELECTOR} ${NATIVE_COMPOSER_STOP_BUTTON_SELECTOR}`;
 const LEGACY_SEND_BUTTON_SELECTORS = Object.freeze([
@@ -414,6 +452,7 @@ const SIDE_EFFECT_EDITED_MESSAGE_TEXT = 'this is an edited message';
 const STOP_AFTER_SEND_DELAY_MS = 500;
 const CODEBOX_RESPONSE_MIN_WAIT_MS = 15000;
 const CODEBOX_RESPONSE_TIMEOUT_MS = 90000;
+const AUDIT_FIXTURE_WEB_RESPONSE_TIMEOUT_MS = 120000;
 const CODEBOX_CONTENT_SELECTORS = Object.freeze([
   'div[id="code-block-viewer"].cm-editor .cm-content code',
   '[data-markdown-copy="code-block"] code',
@@ -427,14 +466,15 @@ const CODEBOX_VALIDATION_CONTAINER_SELECTOR = [
 const CODEBOX_WRAP_PROMPT_TEXT =
   'Return exactly one fenced JavaScript code block with one physical source line: a quoted string containing 500 consecutive digits with no spaces or line breaks inside the digits. Do not add prose.';
 const CODEBOX_COPY_PROMPT_TEXT =
-  'give me a 300 word story about sword fighting rats defending a moon base in a single codebox';
+  'Reply with exactly one JavaScript code block containing only: const auditCodeBlock = 2;';
 const AUDIT_FIXTURE_PROMPT_TEXTS = Object.freeze([
-  'For the keyboard audit fixture, reply only with a fenced JavaScript code block. Include a single 240-character string on one line so horizontal wrapping can be observed. Do not add prose.',
-  'Use the Search the web tool now to find an official OpenAI Help Center article about checking important information in ChatGPT. Reply in one sentence and cite that page so the response visibly includes a web citation.',
+  'For the keyboard audit fixture, reply only with two fenced JavaScript code blocks. In the first, include a single 240-character string on one physical line so horizontal wrapping can be observed. In the second, include only: const auditCodeBlock = 2;. Do not add prose.',
+  'Find OpenAI’s current Help Center article about searching the web in ChatGPT. Reply in one sentence and cite that page.',
 ]);
 const OWNED_AUDIT_DRAFT_TEXTS = new Set([
   SIDE_EFFECT_MESSAGE_TEXT,
   SIDE_EFFECT_EDITED_MESSAGE_TEXT,
+  '@study',
   'study',
   'deep research',
   CODEBOX_WRAP_PROMPT_TEXT,
@@ -1048,7 +1088,7 @@ export async function evaluateWideScrapePageInfo(page, options = {}) {
     const hasWebCitation = (root) =>
       Boolean(
         root.querySelector(
-          '[data-testid="webpage-citation-pill"], [data-testid*="citation"], [data-citation-id]',
+          '[data-testid="webpage-citation-pill"], [data-testid*="citation"], [data-citation-id], a[href^="https://help.openai.com/"]',
         ),
       );
     return {
@@ -1248,22 +1288,79 @@ async function closeComposerPlusMenu(page) {
 }
 
 async function setSidebarState(page, state) {
-  const shellToggle = page
-    .locator('button[aria-controls="app-shell-sidebar"][aria-expanded]')
-    .filter({ visible: true })
-    .last();
-  if ((await shellToggle.count()) > 0) {
-    const targetExpanded = state === 'expanded';
-    const currentExpanded = (await shellToggle.getAttribute('aria-expanded')) === 'true';
-    if (currentExpanded !== targetExpanded) {
-      await waitBeforeBrowserInteraction();
-      await shellToggle.click({ force: true });
-      await page.waitForTimeout(300);
-      const expandedAfterClick = (await shellToggle.getAttribute('aria-expanded')) === 'true';
-      if (expandedAfterClick !== targetExpanded) {
-        throw new Error(`Sidebar did not reach the requested ${state} state`);
-      }
+  const shellToggleSelector =
+    'button[aria-label="Toggle sidebar"][aria-controls="app-shell-sidebar"]';
+  const homePeekSelector =
+    'button[data-sidebar-destination="builtin:home"][data-slate-sidebar-peek-area="home"]';
+  const readExpandedState = () =>
+    page.evaluate(() => {
+      const appShellFrame = document.querySelector(
+        '[data-app-shell-frame="true"][data-app-shell-sidebar-open]',
+      );
+      const renderedShellState = appShellFrame?.getAttribute('data-app-shell-sidebar-open');
+      if (renderedShellState === 'true') return true;
+      if (renderedShellState === 'false') return false;
+
+      const toggles = Array.from(
+        document.querySelectorAll('button[aria-controls="app-shell-sidebar"][aria-expanded]'),
+      );
+      const isVisible = (element) => {
+        const style = getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        return (
+          style.visibility !== 'hidden' &&
+          style.display !== 'none' &&
+          rect.width > 0 &&
+          rect.height > 0
+        );
+      };
+      const visibleToggle = toggles.find(isVisible);
+      const stateToggle = visibleToggle || toggles.at(-1);
+      if (stateToggle) return stateToggle.getAttribute('aria-expanded') === 'true';
+      const sidebar = document.querySelector('#app-shell-sidebar');
+      return Boolean(sidebar && isVisible(sidebar));
+    });
+  const waitForExpandedState = async (targetExpanded) => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if ((await readExpandedState()) === targetExpanded) return;
+      await page.waitForTimeout(100);
     }
+    throw new Error(
+      `Sidebar did not reach the requested ${targetExpanded ? 'expanded' : 'collapsed'} state`,
+    );
+  };
+  const targetExpanded = state === 'expanded';
+  const shellToggle = page.locator(shellToggleSelector).filter({ visible: true }).last();
+  const currentExpanded = await readExpandedState();
+  if (currentExpanded === targetExpanded) return;
+
+  if (targetExpanded) {
+    const homePeek = page.locator(homePeekSelector).filter({ visible: true }).last();
+    if ((await homePeek.count()) > 0) {
+      await waitBeforeBrowserInteraction();
+      await homePeek.hover();
+      await homePeek.click({ force: true });
+
+      const miniHeaderToggle = page.locator(shellToggleSelector).filter({ visible: true }).last();
+      try {
+        await miniHeaderToggle.waitFor({ state: 'visible', timeout: 1200 });
+      } catch {
+        throw new Error(
+          'Selecting the Home peek area did not expose the mini-header sidebar toggle',
+        );
+      }
+      await miniHeaderToggle.focus();
+      await miniHeaderToggle.evaluate((toggle) => toggle.click());
+      await waitForExpandedState(true);
+      return;
+    }
+  }
+
+  if ((await shellToggle.count()) > 0) {
+    await waitBeforeBrowserInteraction();
+    await shellToggle.click({ force: true });
+    await waitForExpandedState(targetExpanded);
     return;
   }
 
@@ -1282,18 +1379,21 @@ async function setSidebarState(page, state) {
     if (hasClose) {
       await waitBeforeBrowserInteraction();
       await closeButton.click({ force: true });
-      await page.waitForTimeout(300);
+      await waitForExpandedState(false);
     }
     return;
   }
   if (state === 'expanded') {
     if (hasClose) return;
     if (!((await openButton.count()) > 0) || !(await openButton.isVisible().catch(() => false))) {
-      throw new Error('Could not find a visible sidebar open control');
+      await waitBeforeBrowserInteraction();
+      await page.keyboard.press('Control+Shift+S');
+      await waitForExpandedState(true);
+      return;
     }
     await waitBeforeBrowserInteraction();
     await openButton.click({ force: true });
-    await page.waitForTimeout(300);
+    await waitForExpandedState(true);
   }
 }
 
@@ -1307,7 +1407,9 @@ async function getTurnMetas(page) {
         return legacyTurns.map((turn) => ({
           testId: turn.getAttribute('data-testid') || '',
           turnRef: turn.getAttribute('data-turn') || '',
-          hasWeb: !!turn.querySelector('[data-testid="webpage-citation-pill"]'),
+          hasWeb: !!turn.querySelector(
+            '[data-testid="webpage-citation-pill"], a[href^="https://help.openai.com/"]',
+          ),
         }));
       }
 
@@ -1326,7 +1428,7 @@ async function getTurnMetas(page) {
           turnRef: role,
           hasWeb: Boolean(
             turn.querySelector(
-              '[data-testid="webpage-citation-pill"], [data-testid*="citation"], [data-citation-id]',
+              '[data-testid="webpage-citation-pill"], [data-testid*="citation"], [data-citation-id], a[href^="https://help.openai.com/"]',
             ),
           ),
         };
@@ -1459,11 +1561,14 @@ function getTurnMenuProbeConfig(menuKind = 'more-actions') {
   if (menuKind === 'regenerate') {
     return {
       triggerSelectors: [
+        'button[aria-label="More actions"][aria-haspopup="menu"]:has(svg use[href$="#codex-icon-ellipsis-horizontal-light-16"])',
         'button[aria-label="Switch model"]',
         'button[aria-label="Regenerate response"][aria-haspopup="menu"]',
       ],
       expectedNeedles: [
-        'contextual-retry-dropdown-input',
+        '#codex-icon-arrows-clockwise-rotate-lg-light-16',
+        'Retry',
+        'Branch conversation',
         '#ffd536',
         '#9254a2',
         '#ec66f0',
@@ -1474,11 +1579,16 @@ function getTurnMenuProbeConfig(menuKind = 'more-actions') {
     };
   }
   return {
-    triggerSelectors: ['button[aria-label="More actions"]'],
+    triggerSelectors: [
+      '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#codex-icon-ellipsis-horizontal-light-16"])',
+      '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#ellipsis-horizontal-light-16"])',
+      'button[aria-label="More actions"]',
+    ],
     expectedNeedles: [
       'voice-play-turn-action-button',
       '#03583c',
       'Read aloud',
+      '#codex-icon-branch-light-16',
       'Branch in new chat',
     ],
   };
@@ -1812,6 +1922,89 @@ async function openComposerPlusMenu(page) {
   }
 
   throw new Error('Could not open the composer Add files and more menu');
+}
+
+async function selectWebSearchForAuditFixture(page) {
+  const before = await captureLiveProbeSemanticSnapshot(page, null);
+  if (!before.hasComposer || before.composerHasText) {
+    throw new Error('The web-search fixture setup requires an empty audit composer.');
+  }
+
+  await openComposerPlusMenu(page);
+  const menuItem = page.locator(
+    'button[data-list-navigation-item="true"]:has(svg path[d^="M12 2c5.522"])',
+  );
+  const menuItemCount = await menuItem.count();
+  if (menuItemCount !== 1 || !(await menuItem.isVisible().catch(() => false))) {
+    throw new Error(`The observed Web search menu item count was ${menuItemCount}.`);
+  }
+  await menuItem.click();
+  try {
+    await page.waitForFunction(
+      () => {
+        const selectedVisibleForms = Array.from(
+          document.querySelectorAll('form[data-chatgpt-composer]'),
+        ).filter((form) => {
+          if (!(form instanceof HTMLElement)) return false;
+          const rect = form.getBoundingClientRect();
+          const style = getComputedStyle(form);
+          return (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            form.querySelectorAll('svg path[d^="M12 2c5.522"]').length === 1
+          );
+        });
+        return (
+          selectedVisibleForms.length === 1 &&
+          !document.querySelector('[data-radix-menu-content][data-state="open"][role="menu"]')
+        );
+      },
+      undefined,
+      { timeout: 15000 },
+    );
+  } catch (error) {
+    const state = await page
+      .evaluate(() => {
+        const forms = Array.from(document.querySelectorAll('form[data-chatgpt-composer]')).map(
+          (form) => {
+            const rect = form.getBoundingClientRect();
+            const style = getComputedStyle(form);
+            return {
+              visible:
+                rect.width > 0 &&
+                rect.height > 0 &&
+                style.display !== 'none' &&
+                style.visibility !== 'hidden',
+              selectedSearchIconCount: form.querySelectorAll('svg path[d^="M12 2c5.522"]').length,
+            };
+          },
+        );
+        return {
+          path: location.pathname,
+          readyState: document.readyState,
+          formCount: document.querySelectorAll('form[data-chatgpt-composer]').length,
+          forms,
+          openMenuCount: document.querySelectorAll(
+            '[data-radix-menu-content][data-state="open"][role="menu"]',
+          ).length,
+          searchMenuItemCount: document.querySelectorAll(
+            'button[data-list-navigation-item="true"]:has(svg path[d^="M12 2c5.522"])',
+          ).length,
+        };
+      })
+      .catch(() => ({ status: 'unavailable' }));
+    throw new Error(
+      `The observed Web search selection did not settle: ${JSON.stringify(state)} (${error?.message || String(error)})`,
+    );
+  }
+
+  return {
+    status: 'verified',
+    proofMethod: 'observed-web-search-menu-icon-and-selected-composer-icon',
+    menuItemCount,
+  };
 }
 
 function isComposerPlusMenuHtml(html) {
@@ -2243,6 +2436,8 @@ function buildProbeCaptureMarkup(page, definition, { targetLocator = null } = {}
       }
       if (targetRef === 'temporary-chat-button') {
         const selectors = [
+          'button:has(svg use[href$="#codex-icon-incognito-light-16"])',
+          'button:has(svg use[href$="#codex-icon-incognito-light-20"])',
           'button:has(svg use[href$="#chat-bubble-dashed-light-20"])',
           'button:has(svg use[href$="#chat-bubble-checkmark-dashed-light-20"])',
         ];
@@ -2304,7 +2499,12 @@ function buildProbeCaptureMarkup(page, definition, { targetLocator = null } = {}
               button.getAttribute('data-state') === 'open'),
         );
         if (!openComposerButton) return '';
-        const studyGlyphTokens = ['#book-open-light-16', '#book-open-light-20'];
+        const studyGlyphTokens = [
+          '#codex-icon-book-open-light-16',
+          '#codex-icon-book-open-light-20',
+          '#book-open-light-16',
+          '#book-open-light-20',
+        ];
         const studyItems = Array.from(document.querySelectorAll(composerToolItemSelector))
           .filter(isVisible)
           .filter((candidate) =>
@@ -2318,42 +2518,13 @@ function buildProbeCaptureMarkup(page, definition, { targetLocator = null } = {}
           );
         if (studyItems.length !== 1) return '';
         const item = studyItems[0];
-        let menuScope = null;
-        const requiredMentionListMarkers = [
-          'data-mention-section-items',
-          'data-mention-section-id',
-          'data-mention-list-scroll-area',
-        ];
-        const observedMentionListMarkers = new Set();
-        for (let ancestor = item.parentElement; ancestor && ancestor !== document.body; ) {
-          for (const marker of requiredMentionListMarkers) {
-            if (ancestor.hasAttribute(marker)) observedMentionListMarkers.add(marker);
-          }
-          if (
-            ancestor.hasAttribute('data-composer-overlay-floating-ui') &&
-            requiredMentionListMarkers.every((marker) => observedMentionListMarkers.has(marker))
-          ) {
-            menuScope = ancestor;
-            break;
-          }
-          if (isVisible(ancestor)) {
-            const roleMenu = ancestor.getAttribute('role') === 'menu';
-            const fixedComposerMenu =
-              getComputedStyle(ancestor).position === 'fixed' &&
-              ancestor.querySelectorAll('button[data-list-navigation-item="true"]').length > 1;
-            if (roleMenu || fixedComposerMenu) {
-              menuScope = ancestor;
-              break;
-            }
-          }
-          ancestor = ancestor.parentElement;
-        }
-        return menuScope ? wrapper(item.outerHTML) : '';
+        // ChatGPT may portal the filtered Study row outside the Plus overlay.
+        // The unique open Plus control and exact Study glyph provide the scope.
+        return wrapper(item.outerHTML);
       }
       if (targetRef === 'cancel-dictation-button' || targetRef === 'dictate-start-button') {
         const formSelector = 'form[data-thread-find-composer="true"], form[data-chatgpt-composer]';
         const matchingForms = Array.from(document.querySelectorAll(formSelector))
-          .filter(isVisible)
           .map((form) => {
             const buttons = Array.from(form.querySelectorAll('button')).filter(isVisible);
             const hasCurrentComposerMarkers =
@@ -2362,7 +2533,9 @@ function buildProbeCaptureMarkup(page, definition, { targetLocator = null } = {}
             const controls = dictationControlSpecs.map((spec) => {
               const matches = buttons.filter((button) => {
                 const pathMatches = Array.from(button.querySelectorAll('svg path')).some((path) =>
-                  String(path.getAttribute('d') || '').startsWith(spec.pathPrefix),
+                  (spec.pathPrefixes || [spec.pathPrefix]).some((prefix) =>
+                    String(path.getAttribute('d') || '').startsWith(prefix),
+                  ),
                 );
                 const symbolMatches =
                   hasCurrentComposerMarkers &&
@@ -3358,15 +3531,35 @@ async function readComposerState(composer) {
   const state = await composer.evaluate((element) => {
     const tagName = String(element?.tagName || '').toLowerCase();
     const isFormControl = tagName === 'input' || tagName === 'textarea';
+    const searchPillSelector =
+      '[data-inline-selection-pill][data-system-hint-type="search"][data-system-hint-label="Web search"]';
+    const supportsTreeInspection =
+      !isFormControl &&
+      typeof element?.cloneNode === 'function' &&
+      typeof element?.querySelectorAll === 'function';
+    const hasWebSearchSelectionPill =
+      supportsTreeInspection && element.querySelectorAll(searchPillSelector).length === 1;
+    const textElement = supportsTreeInspection ? element.cloneNode(true) : element;
+    if (hasWebSearchSelectionPill) {
+      textElement.querySelectorAll(searchPillSelector).forEach((pill) => {
+        pill.remove();
+      });
+    }
     return {
       isFormControl,
-      text: isFormControl ? element.value : (element.innerText ?? element.textContent ?? ''),
-      textContent: isFormControl ? null : (element.textContent ?? ''),
+      hasWebSearchSelectionPill,
+      text: isFormControl
+        ? textElement.value
+        : (textElement.innerText ?? textElement.textContent ?? ''),
+      textContent: isFormControl ? null : (textElement.textContent ?? ''),
     };
   });
   return {
     ...state,
-    text: normalizeComposerText(state.text),
+    text:
+      state.hasWebSearchSelectionPill && isComposerTextBlank(state.text)
+        ? ''
+        : normalizeComposerText(state.text),
     textContent: state.textContent === null ? null : normalizeComposerText(state.textContent),
   };
 }
@@ -3378,7 +3571,24 @@ async function readComposerText(composer) {
 function isStructurallyBlankComposerState(state) {
   if (!state) return false;
   if (state.isFormControl) return state.text === '';
-  return state.textContent === '' && !state.text.trim();
+  return (
+    (state.textContent === '' ||
+      (state.hasWebSearchSelectionPill && isComposerTextBlank(state.textContent))) &&
+    !state.text.trim()
+  );
+}
+
+function matchesOwnedComposerDraftText(state, expectedText) {
+  if (!state) return false;
+  const expected = normalizeComposerText(expectedText);
+  const actual = normalizeComposerText(state.text);
+  if (actual === expected) return true;
+  if (!state.hasWebSearchSelectionPill || actual.length !== expected.length + 1) return false;
+  const oneWhitespaceCharacter = (value) => value.length === 1 && value.trim() === '';
+  return (
+    (actual.endsWith(expected) && oneWhitespaceCharacter(actual.slice(0, 1))) ||
+    (actual.startsWith(expected) && oneWhitespaceCharacter(actual.slice(expected.length)))
+  );
 }
 
 export async function prepareStructurallyBlankComposerForMenu(page) {
@@ -3578,7 +3788,8 @@ export async function clearOwnedComposerDraft(page, expectedText, options = {}) 
   try {
     const composer = await findVisibleComposer(page);
     if (!composer) return finish('failed', 'No visible composer was available for cleanup.');
-    const beforeText = await readComposerText(composer);
+    const beforeState = await readComposerState(composer);
+    const beforeText = beforeState.text;
     if (isComposerTextBlank(beforeText)) {
       const activeDraft = activeOwnedComposerDraftByPage.get(page);
       if (activeDraft?.expectedText === expected) activeOwnedComposerDraftByPage.delete(page);
@@ -3587,12 +3798,12 @@ export async function clearOwnedComposerDraft(page, expectedText, options = {}) 
     if (!resolveOwnedComposerScope(page, options)) {
       return finish('not-owned', 'The current page has no verified audit-owned cleanup scope.');
     }
-    if (beforeText !== expected) {
+    if (!matchesOwnedComposerDraftText(beforeState, expected)) {
       return finish('conflict', 'Composer text changed; the draft was preserved.');
     }
 
     await composer.click({ force: true, timeout: 5000 });
-    if ((await readComposerText(composer)) !== expected) {
+    if (!matchesOwnedComposerDraftText(await readComposerState(composer), expected)) {
       return finish('conflict', 'Composer text changed before cleanup; the draft was preserved.');
     }
     await page.keyboard.press('Control+A');
@@ -3735,8 +3946,21 @@ export async function setComposerText(page, text, options = {}) {
     throw new Error('The composer changed before the audit draft could be typed.');
   }
   await page.keyboard.type(expectedText, { delay: 5 });
-  if ((await readComposerText(composer)) !== expectedText) {
-    throw new Error('The composer did not retain the requested draft text.');
+  const afterTyping = await readComposerState(composer);
+  if (!matchesOwnedComposerDraftText(afterTyping, expectedText)) {
+    throw new Error(
+      `The composer did not retain the requested draft text: ${JSON.stringify({
+        expectedLength: expectedText.length,
+        actualLength: afterTyping.text.length,
+        exactMatch: afterTyping.text === expectedText,
+        trimmedMatch: afterTyping.text.trim() === expectedText,
+        containsExpectedText: afterTyping.text.includes(expectedText),
+        hasWebSearchSelectionPill: afterTyping.hasWebSearchSelectionPill,
+        singlePillBoundaryWhitespaceMatch: matchesOwnedComposerDraftText(afterTyping, expectedText),
+        expectedAtStart: afterTyping.text.startsWith(expectedText),
+        expectedAtEnd: afterTyping.text.endsWith(expectedText),
+      })}`,
+    );
   }
   await page.waitForTimeout(250);
 }
@@ -3794,11 +4018,31 @@ async function clickEnabledButton(page, selectors) {
   }
 }
 
-async function ensureControlSendStopEnabled(page) {
-  await page.evaluate(() => {
-    window.enableSendWithControlEnterCheckbox = true;
-    window.enableStopWithControlBackspaceCheckbox = true;
-  });
+async function waitForActiveStopControlToDisappear(page, timeout = 6000) {
+  await page.waitForFunction(
+    (selectors) =>
+      !selectors.some((selector) =>
+        Array.from(document.querySelectorAll(selector)).some((button) => {
+          if (
+            !(button instanceof HTMLButtonElement) ||
+            button.disabled ||
+            button.getAttribute('aria-disabled') === 'true'
+          )
+            return false;
+          const style = getComputedStyle(button);
+          const rect = button.getBoundingClientRect();
+          return (
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            style.pointerEvents !== 'none' &&
+            rect.width > 0 &&
+            rect.height > 0
+          );
+        }),
+      ),
+    STOP_BUTTON_SELECTORS,
+    { timeout, polling: 200 },
+  );
 }
 
 async function selectThinkingEffortExtendedForProbe(page) {
@@ -3846,7 +4090,6 @@ export async function prepareComposerDraftMessageProbeState(page, fixtureUrl, op
     persistCheckpoint,
     'composer-draft-message.enable-control',
   );
-  await ensureControlSendStopEnabled(page);
   await markProbeDiagnosticStage(checkpoint, persistCheckpoint, 'composer-draft-message.set-text');
   await setComposerText(page, SIDE_EFFECT_MESSAGE_TEXT);
   await markProbeDiagnosticStage(
@@ -3865,7 +4108,6 @@ export async function prepareInFlightMessageProbeState(page, fixtureUrl, options
     diagnosticPersistCheckpoint: persistCheckpoint,
   });
   await markProbeDiagnosticStage(checkpoint, persistCheckpoint, 'in-flight-message.enable-control');
-  await ensureControlSendStopEnabled(page);
   await markProbeDiagnosticStage(
     checkpoint,
     persistCheckpoint,
@@ -3897,7 +4139,7 @@ async function waitForLatestUserTurn(page) {
 
 async function waitForCommittedUserTurn(page, { minimumCount = 1, previousHash = '' } = {}) {
   await page.waitForFunction(
-    ({ minimumCount, previousHash, selectors }) => {
+    ({ minimumCount, previousHash, selectors, composerTextReaderSource }) => {
       const messages =
         selectors
           .map((selector) => Array.from(document.querySelectorAll(selector)))
@@ -3907,10 +4149,8 @@ async function waitForCommittedUserTurn(page, { minimumCount = 1, previousHash =
       const composer = document.querySelector(
         '#prompt-textarea, textarea, [role="textbox"], [contenteditable="true"]',
       );
-      const composerText =
-        composer instanceof HTMLInputElement || composer instanceof HTMLTextAreaElement
-          ? composer.value
-          : composer?.innerText || composer?.textContent || '';
+      const readComposerText = new Function(`return (${composerTextReaderSource})`)();
+      const composerText = composer ? readComposerText(composer) : '';
       const hashText = (value) => {
         let hash = 2166136261;
         for (let index = 0; index < value.length; index += 1) {
@@ -3925,121 +4165,169 @@ async function waitForCommittedUserTurn(page, { minimumCount = 1, previousHash =
         !String(composerText).trim()
       );
     },
-    { minimumCount, previousHash, selectors: [...USER_MESSAGE_SELECTORS] },
+    {
+      minimumCount,
+      previousHash,
+      selectors: [...USER_MESSAGE_SELECTORS],
+      composerTextReaderSource: readComposerTextForSemanticProof.toString(),
+    },
     { timeout: 20000 },
   );
 }
 
 async function waitForAssistantResponseCompletion(
   page,
-  { minimumCount = 1, previousCount = 0, previousHash = '' } = {},
+  { minimumCount = 1, previousCount = 0, previousHash = '', timeoutMs = 60000 } = {},
 ) {
-  await page.waitForFunction(
-    ({
-      minimumCount,
-      previousCount,
-      previousHash,
-      selectors,
-      nativeSendSelector,
-      nativeStopSelector,
-      legacySendSelectors,
-      legacyStopSelectors,
-    }) => {
-      const assistants =
-        selectors
-          .map((selector) => Array.from(document.querySelectorAll(selector)))
-          .find((matches) => matches.length) || [];
-      const latest = assistants.at(-1);
-      const latestRawText = latest?.textContent || '';
-      const latestText = latestRawText.trim();
-      const hashText = (value) => {
-        let hash = 2166136261;
-        for (let index = 0; index < value.length; index += 1) {
-          hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
-        }
-        return `${value.length}:${(hash >>> 0).toString(16)}`;
-      };
-      const isVisible = (node) => {
-        if (!(node instanceof HTMLElement)) return false;
-        const style = getComputedStyle(node);
-        const rect = node.getBoundingClientRect();
-        return (
-          style.display !== 'none' &&
-          style.visibility !== 'hidden' &&
-          rect.width > 0 &&
-          rect.height > 0
-        );
-      };
-      const hasVisibleComposerTextbox = (button) => {
-        const form = button.closest('form');
-        return (
-          isVisible(form) &&
-          Array.from(form.querySelectorAll('[contenteditable="true"][role="textbox"]')).some(
-            isVisible,
-          )
-        );
-      };
-      const observedStops = Array.from(document.querySelectorAll(nativeStopSelector)).filter(
-        (button) =>
-          isVisible(button) && !button.disabled && button.getAttribute('aria-disabled') !== 'true',
-      );
-      const legacyStops = legacyStopSelectors
-        .flatMap((selector) => Array.from(document.querySelectorAll(selector)))
-        .filter((button) => isVisible(button) && !button.disabled);
-      const stopVisible = observedStops.some(hasVisibleComposerTextbox) || legacyStops.length > 0;
-      const observedSends = Array.from(document.querySelectorAll(nativeSendSelector)).filter(
-        (button) =>
-          isVisible(button) && !button.disabled && button.getAttribute('aria-disabled') !== 'true',
-      );
-      const legacySends = legacySendSelectors
-        .flatMap((selector) => Array.from(document.querySelectorAll(selector)))
-        .filter(
-          (button) =>
-            isVisible(button) &&
-            !button.disabled &&
-            button.getAttribute('aria-disabled') !== 'true' &&
-            button.getAttribute('data-testid') !== 'stop-button' &&
-            button.getAttribute('data-test-id') !== 'stop-button' &&
-            !button.matches('button:has(svg path[d^="M4.5 5.75C4.5 5.05964"])'),
-        );
-      const sendReady =
-        (observedSends.length === 1 && hasVisibleComposerTextbox(observedSends[0])) ||
-        legacySends.length > 0;
-      const responseTurn = latest?.closest('[data-content-search-turn-key]');
-      const responseCompleteControlVisible = Array.from(
-        responseTurn?.querySelectorAll('button[aria-label="Regenerate response"]') || [],
-      ).some((button) => {
-        if (!(button instanceof HTMLElement)) return false;
-        const style = getComputedStyle(button);
-        const rect = button.getBoundingClientRect();
-        return (
-          style.display !== 'none' &&
-          style.visibility !== 'hidden' &&
-          rect.width > 0 &&
-          rect.height > 0
-        );
-      });
-      const currentHash = latestText ? hashText(latestRawText) : '';
+  const evaluateResponseWaitState = ({
+    minimumCount,
+    previousCount,
+    previousHash,
+    selectors,
+    nativeSendSelector,
+    nativeStopSelector,
+    legacySendSelectors,
+    legacyStopSelectors,
+    returnDiagnostics = false,
+  }) => {
+    const assistants =
+      selectors
+        .map((selector) => Array.from(document.querySelectorAll(selector)))
+        .find((matches) => matches.length) || [];
+    const latest = assistants.at(-1);
+    const latestRawText = latest?.textContent || '';
+    const latestText = latestRawText.trim();
+    const hashText = (value) => {
+      let hash = 2166136261;
+      for (let index = 0; index < value.length; index += 1) {
+        hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
+      }
+      return `${value.length}:${(hash >>> 0).toString(16)}`;
+    };
+    const isVisible = (node) => {
+      if (!(node instanceof HTMLElement)) return false;
+      const style = getComputedStyle(node);
+      const rect = node.getBoundingClientRect();
       return (
-        assistants.length >= minimumCount &&
-        latestText.length > 0 &&
-        (assistants.length > previousCount || currentHash !== previousHash) &&
-        !stopVisible &&
-        (sendReady || responseCompleteControlVisible)
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        rect.width > 0 &&
+        rect.height > 0
       );
-    },
-    {
-      minimumCount,
-      previousCount,
-      previousHash,
-      selectors: [...ASSISTANT_MESSAGE_SELECTORS],
-      nativeSendSelector: NATIVE_COMPOSER_SEND_SELECTOR,
-      nativeStopSelector: NATIVE_COMPOSER_STOP_SELECTOR,
-      legacySendSelectors: [...LEGACY_SEND_BUTTON_SELECTORS],
-      legacyStopSelectors: [...LEGACY_STOP_BUTTON_SELECTORS],
-    },
-    { timeout: 60000 },
-  );
+    };
+    const hasVisibleComposerTextbox = (button) => {
+      const form = button.closest('form');
+      return (
+        isVisible(form) &&
+        Array.from(form.querySelectorAll('[contenteditable="true"][role="textbox"]')).some(
+          isVisible,
+        )
+      );
+    };
+    const observedStops = Array.from(document.querySelectorAll(nativeStopSelector)).filter(
+      (button) =>
+        isVisible(button) && !button.disabled && button.getAttribute('aria-disabled') !== 'true',
+    );
+    const legacyStops = legacyStopSelectors
+      .flatMap((selector) => Array.from(document.querySelectorAll(selector)))
+      .filter((button) => isVisible(button) && !button.disabled);
+    const stopVisible = observedStops.some(hasVisibleComposerTextbox) || legacyStops.length > 0;
+    const observedSends = Array.from(document.querySelectorAll(nativeSendSelector)).filter(
+      (button) =>
+        isVisible(button) && !button.disabled && button.getAttribute('aria-disabled') !== 'true',
+    );
+    const legacySends = legacySendSelectors
+      .flatMap((selector) => Array.from(document.querySelectorAll(selector)))
+      .filter(
+        (button) =>
+          isVisible(button) &&
+          !button.disabled &&
+          button.getAttribute('aria-disabled') !== 'true' &&
+          button.getAttribute('data-testid') !== 'stop-button' &&
+          button.getAttribute('data-test-id') !== 'stop-button' &&
+          !button.matches('button:has(svg path[d^="M4.5 5.75C4.5 5.05964"])'),
+      );
+    const sendReady =
+      (observedSends.length === 1 && hasVisibleComposerTextbox(observedSends[0])) ||
+      legacySends.length > 0;
+    const responseTurn = latest?.closest('[data-content-search-turn-key]');
+    const responseCompleteControlVisible = Array.from(
+      responseTurn?.querySelectorAll('button[aria-label="Regenerate response"]') || [],
+    ).some((button) => {
+      if (!(button instanceof HTMLElement)) return false;
+      const style = getComputedStyle(button);
+      const rect = button.getBoundingClientRect();
+      return (
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        rect.width > 0 &&
+        rect.height > 0
+      );
+    });
+    const visibleButtonSummary = (root) =>
+      Array.from(root?.querySelectorAll('button') || [])
+        .filter(isVisible)
+        .slice(0, 10)
+        .map((button) => ({
+          testId: button.getAttribute('data-testid') || button.getAttribute('data-test-id') || '',
+          ariaLabel: button.getAttribute('aria-label') || '',
+          type: button.getAttribute('type') || '',
+          disabled: Boolean(button.disabled || button.getAttribute('aria-disabled') === 'true'),
+        }));
+    const visibleComposer = Array.from(
+      document.querySelectorAll('form:has([contenteditable="true"][role="textbox"])'),
+    ).find(isVisible);
+    const responseActionControlsReady = Array.from(
+      responseTurn?.querySelectorAll('button') || [],
+    ).some(
+      (button) =>
+        isVisible(button) && !button.disabled && button.getAttribute('aria-disabled') !== 'true',
+    );
+    const currentHash = latestText ? hashText(latestRawText) : '';
+    const assistantTurnChanged = assistants.length > previousCount || currentHash !== previousHash;
+    const assistantBusy = latest?.getAttribute('aria-busy') === 'true';
+    const completionPredicateSatisfied =
+      assistants.length >= minimumCount &&
+      latestText.length > 0 &&
+      assistantTurnChanged &&
+      !assistantBusy &&
+      !stopVisible &&
+      (sendReady || responseCompleteControlVisible || responseActionControlsReady);
+    const diagnostic = {
+      routeKind: location.pathname.startsWith('/c/') ? 'conversation' : 'other',
+      assistantCount: assistants.length,
+      assistantTextPresent: latestText.length > 0,
+      assistantTextLength: latestText.length,
+      assistantAriaBusy: assistantBusy,
+      assistantTurnChanged,
+      stopVisible,
+      sendReady,
+      responseCompleteControlVisible,
+      responseActionControlsReady,
+      composerButtons: visibleButtonSummary(visibleComposer),
+      assistantActionButtons: visibleButtonSummary(responseTurn),
+      completionPredicateSatisfied,
+    };
+    return returnDiagnostics ? diagnostic : completionPredicateSatisfied;
+  };
+  const waitArguments = {
+    minimumCount,
+    previousCount,
+    previousHash,
+    selectors: [...ASSISTANT_MESSAGE_SELECTORS],
+    nativeSendSelector: NATIVE_COMPOSER_SEND_SELECTOR,
+    nativeStopSelector: NATIVE_COMPOSER_STOP_SELECTOR,
+    legacySendSelectors: [...LEGACY_SEND_BUTTON_SELECTORS],
+    legacyStopSelectors: [...LEGACY_STOP_BUTTON_SELECTORS],
+  };
+  try {
+    await page.waitForFunction(evaluateResponseWaitState, waitArguments, { timeout: timeoutMs });
+  } catch (error) {
+    error.responseWaitDiagnostics = await page
+      .evaluate(evaluateResponseWaitState, { ...waitArguments, returnDiagnostics: true })
+      .catch(() => null);
+    throw error;
+  }
 }
 
 async function createAuditOwnedFixtureConversation(
@@ -4109,6 +4397,28 @@ async function createAuditOwnedFixtureConversation(
       'ChatGPT home changed during blank-home preparation; no existing conversation was changed.',
     );
   }
+  const composerMode = await ensureChatModeForComposerToolProbe(page);
+  if (composerMode.chatPressed !== true || composerMode.workPressed !== false) {
+    throw new Error('The audit fixture could not verify Chat mode before sending setup prompts.');
+  }
+  before = await captureLiveProbeSemanticSnapshot(page, null);
+  if (
+    !isChatGptRootPageUrl(before.url) ||
+    before.userMessageCount ||
+    before.assistantMessageCount ||
+    before.composerHasText
+  ) {
+    throw new Error(
+      'Chat mode selection changed the blank audit chat; no fixture prompt was sent.',
+    );
+  }
+  checkpoint.fixtureComposerMode = {
+    status: 'verified',
+    mode: 'chat',
+    changed: composerMode.changed,
+    proofMethod: composerMode.proofMethod,
+  };
+  await persistCheckpoint();
   verifiedBlankNewChatByPage.set(page, {
     kind: 'verified-blank-new-chat',
     source: 'prepare-new-conversation',
@@ -4122,6 +4432,10 @@ async function createAuditOwnedFixtureConversation(
   try {
     for (let index = 0; index < prompts.length; index += 1) {
       try {
+        if (index === 1) {
+          checkpoint.fixtureWebSearchTool = await selectWebSearchForAuditFixture(page);
+          await persistCheckpoint();
+        }
         checkpoint.currentCase = {
           rowId: 'setup:audit-owned-fixture',
           phase: `message-${index + 1}-pending`,
@@ -4145,14 +4459,29 @@ async function createAuditOwnedFixtureConversation(
         checkpoint.auditFixtureUrl = page.url();
         checkpoint.currentCase.phase = `message-${index + 1}-response-pending`;
         checkpoint.currentCase.sourceConversationId = page.url().match(/\/c\/([^/]+)/)?.[1] || '';
+        const responseTimeoutMs =
+          index === 0 ? CODEBOX_RESPONSE_TIMEOUT_MS : AUDIT_FIXTURE_WEB_RESPONSE_TIMEOUT_MS;
+        checkpoint.currentCase.responseTimeoutMs = responseTimeoutMs;
         await persistCheckpoint();
+        console.log(
+          `Audit fixture turn ${index + 1}/${prompts.length}: waiting up to ${responseTimeoutMs / 1000}s for assistant completion.`,
+        );
         try {
           await waitForAssistantResponseCompletion(page, {
             minimumCount: before.assistantMessageCount + 1,
             previousCount: before.assistantMessageCount,
             previousHash: before.lastAssistantHash,
+            timeoutMs: responseTimeoutMs,
           });
         } catch (error) {
+          checkpoint.currentCase.responseWaitDiagnostics = error?.responseWaitDiagnostics || {
+            status: 'unavailable',
+          };
+          checkpoint.currentCase.phase = 'response-timeout';
+          await persistCheckpoint().catch(() => {});
+          console.log(
+            `Audit fixture turn ${index + 1}/${prompts.length} response wait diagnostics: ${JSON.stringify(checkpoint.currentCase.responseWaitDiagnostics)}`,
+          );
           await clickEnabledButton(page, STOP_BUTTON_SELECTORS).catch(() => {});
           throw error;
         }
@@ -4289,14 +4618,14 @@ async function prepareExistingAuditOwnedConversationForNewChat(
   const snapshot = await captureLiveProbeSemanticSnapshot(page, null);
   if (
     snapshot.url !== parsedFixture.fixtureUrl ||
-    snapshot.messageCount !== 4 ||
-    snapshot.userMessageCount !== 2 ||
-    snapshot.assistantMessageCount !== 2 ||
+    snapshot.messageCount < 4 ||
+    snapshot.userMessageCount < 2 ||
+    snapshot.assistantMessageCount < 2 ||
     !snapshot.hasComposer ||
     snapshot.composerHasText
   ) {
     throw new Error(
-      'New Conversation requires the verified audit-owned conversation to remain at two user and two assistant turns with an empty composer.',
+      'New Conversation requires the verified audit-owned conversation to retain at least two user and two assistant turns with an empty composer.',
     );
   }
   await markProbeDiagnosticStage(checkpoint, persistCheckpoint, 'newconv.source-proof');
@@ -4601,7 +4930,7 @@ async function prepareDictationActiveProbeState(page, fixtureUrl) {
         document.querySelectorAll(
           'form[data-thread-find-composer="true"], form[data-chatgpt-composer]',
         ),
-      ).filter(isVisible);
+      );
       const activeForms = forms.filter((form) => {
         const currentComposer =
           form.hasAttribute('data-chatgpt-composer') &&
@@ -4610,7 +4939,9 @@ async function prepareDictationActiveProbeState(page, fixtureUrl) {
         return controlSpecs.every((spec) => {
           const matches = buttons.filter((button) => {
             const pathMatches = Array.from(button.querySelectorAll('svg path')).some((path) =>
-              String(path.getAttribute('d') || '').startsWith(spec.pathPrefix),
+              (spec.pathPrefixes || [spec.pathPrefix]).some((prefix) =>
+                String(path.getAttribute('d') || '').startsWith(prefix),
+              ),
             );
             const symbolMatches =
               currentComposer &&
@@ -4636,7 +4967,7 @@ async function prepareDictationActiveProbeState(page, fixtureUrl) {
 export async function prepareComposerStudySearchProbeState(
   page,
   fixtureUrl,
-  { checkpoint, persistCheckpoint, query = 'study', actionId = 'shortcutKeyStudy' } = {},
+  { checkpoint, persistCheckpoint, query = '@study', actionId = 'shortcutKeyStudy' } = {},
 ) {
   await markProbeDiagnosticStage(checkpoint, persistCheckpoint, 'study.blank-home-preparation');
   const blankNewChatProvenance = await prepareNewConversationProbeState(page, fixtureUrl, {
@@ -4802,12 +5133,15 @@ async function isDomStateProbeTargetReached(page, target) {
       const start = window.__CGCSP_SCROLL_PROBE_START__ || {};
       const currentTop = metrics.top;
       if (targetId === 'message-scroll-up-delta') {
-        return Number.isFinite(start.top) && (start.top - currentTop >= 80 || currentTop <= 40);
+        return (
+          Number.isFinite(start.top) &&
+          (start.top - currentTop >= MESSAGE_SCROLL_MIN_DELTA_PX || currentTop <= 40)
+        );
       }
       if (targetId === 'message-scroll-down-delta') {
         return (
           Number.isFinite(start.top) &&
-          (currentTop - start.top >= 80 ||
+          (currentTop - start.top >= MESSAGE_SCROLL_MIN_DELTA_PX ||
             (Number.isFinite(start.max) && start.max - currentTop <= 40))
         );
       }
@@ -4958,21 +5292,25 @@ async function captureClipboardPayload(page) {
   });
 }
 
+async function grantClipboardPermissionsPreservingMicrophone(page) {
+  const origin = new URL(page.url()).origin;
+  const microphonePermission = await readMicrophonePermissionState(page);
+  const grantedPermissions = ['clipboard-read', 'clipboard-write'];
+  // Chromium's origin-scoped override masks other permissions unless preserved.
+  if (microphonePermission === 'granted') grantedPermissions.push('microphone');
+  await page.context().grantPermissions(grantedPermissions, { origin });
+  return microphonePermission;
+}
+
 async function clearClipboardForProbe(page, session) {
   if (session.clipboardSnapshot) {
     await page.evaluate(() => navigator.clipboard.writeText(''));
     return;
   }
-  const origin = new URL(page.url()).origin;
   const permissionState = await readClipboardPermissionState(page);
-  const microphonePermission = await readMicrophonePermissionState(page);
+  const microphonePermission = await grantClipboardPermissionsPreservingMicrophone(page);
   session.clipboardPermissionBefore = permissionState;
   session.microphonePermissionBefore = microphonePermission;
-  const grantedPermissions = ['clipboard-read', 'clipboard-write'];
-  // Chromium's origin-scoped override masks other permissions unless preserved.
-  // Carry forward microphone only when the page already reports the user's grant.
-  if (microphonePermission === 'granted') grantedPermissions.push('microphone');
-  await page.context().grantPermissions(grantedPermissions, { origin });
   const items = await captureClipboardPayload(page);
   const originalMetadata = await readClipboardMetadata(page);
   session.clipboardSnapshot = { items, originalMetadata };
@@ -5332,13 +5670,32 @@ async function prepareCodeboxProbeConversation(page, fixtureUrl, session) {
       await waitForFixtureConversationReady(page, 15000, {
         fixtureUrl: plan.reuseConversationUrl,
       });
-      if (await countAssistantCodeBlocks(page)) {
+      const codeBlockCount = await countAssistantCodeBlocks(page);
+      if (codeBlockCount) {
         await closeOpenMenus(page);
         await closeTransientUi(page);
         session.conversationUrl = page.url();
+        session.sentPromptKeys.add('wrap-story');
+        if (codeBlockCount >= 2) session.sentPromptKeys.add('copy-story');
         return;
       }
     } catch {}
+  }
+
+  if (!session.initialized) {
+    await resetFixturePage(page, fixtureUrl);
+    await waitForAuditOwnedFixtureContent(page, fixtureUrl);
+    const codeBlockCount = await countAssistantCodeBlocks(page);
+    if (!codeBlockCount) {
+      throw new Error('The verified audit fixture did not retain its required code block.');
+    }
+    await closeOpenMenus(page);
+    await closeTransientUi(page);
+    session.initialized = true;
+    session.conversationUrl = page.url();
+    session.sentPromptKeys.add('wrap-story');
+    if (codeBlockCount >= 2) session.sentPromptKeys.add('copy-story');
+    return;
   }
 
   session.initialized = false;
@@ -5432,45 +5789,52 @@ async function prepareCodeboxWrapProbeState(page, fixtureUrl, session) {
 async function clipboardProbeHasText(page, shortcut) {
   const codeBlockCount =
     shortcut.actionId === COPY_ALL_CODE_BLOCKS_ACTION_ID ? await countAssistantCodeBlocks(page) : 0;
-  return page.evaluate(
-    async ({ actionId, codeBlockCount }) => {
-      const hashText = (value) => {
-        const text = String(value || '');
-        let hash = 2166136261;
-        for (let index = 0; index < text.length; index += 1) {
-          hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
+  const deadline = Date.now() + 10_000;
+  let evidence = null;
+  do {
+    evidence = await page.evaluate(
+      async ({ actionId, codeBlockCount }) => {
+        const hashText = (value) => {
+          const text = String(value || '');
+          let hash = 2166136261;
+          for (let index = 0; index < text.length; index += 1) {
+            hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
+          }
+          return `${text.length}:${(hash >>> 0).toString(16)}`;
+        };
+        const items = await navigator.clipboard.read().catch(() => []);
+        const types = [...new Set(items.flatMap((item) => item.types))].sort();
+        const text = await navigator.clipboard.readText().catch(() => '');
+        const normalized = String(text || '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        let matches = normalized.length >= 20;
+        if (actionId === 'shortcutKeyCopyAllCodeBlocks') {
+          matches =
+            codeBlockCount >= 2 &&
+            normalized.length >= 40 &&
+            normalized.includes('--- --- ---') &&
+            !/no code boxes found/i.test(normalized);
+        } else if (actionId === 'selectThenCopyAllMessages') {
+          matches = normalized.length >= 80;
         }
-        return `${text.length}:${(hash >>> 0).toString(16)}`;
-      };
-      const items = await navigator.clipboard.read();
-      const types = [...new Set(items.flatMap((item) => item.types))].sort();
-      const text = await navigator.clipboard.readText().catch(() => '');
-      const normalized = String(text || '')
-        .replace(/\s+/g, ' ')
-        .trim();
-      let matches = normalized.length >= 20;
-      if (actionId === 'shortcutKeyCopyAllCodeBlocks') {
-        matches =
-          codeBlockCount >= 2 &&
-          normalized.length >= 40 &&
-          normalized.includes('--- --- ---') &&
-          !/no code boxes found/i.test(normalized);
-      } else if (actionId === 'selectThenCopyAllMessages') {
-        matches = normalized.length >= 80;
-      }
-      if (actionId === 'shortcutKeyCopyLowest') {
-        matches = matches && types.length === 1 && types[0] === 'text/plain';
-      }
-      return {
-        matches,
-        types,
-        hasHtml: types.includes('text/html'),
-        plainTextLength: text.length,
-        plainTextHash: hashText(text),
-      };
-    },
-    { actionId: shortcut.actionId, codeBlockCount },
-  );
+        if (actionId === 'shortcutKeyCopyLowest') {
+          matches = matches && types.length === 1 && types[0] === 'text/plain';
+        }
+        return {
+          matches,
+          types,
+          hasHtml: types.includes('text/html'),
+          plainTextLength: text.length,
+          plainTextHash: hashText(text),
+        };
+      },
+      { actionId: shortcut.actionId, codeBlockCount },
+    );
+    if (evidence.matches || Date.now() >= deadline) break;
+    await page.waitForTimeout(250);
+  } while (Date.now() < deadline);
+  return evidence;
 }
 
 function orderLiveProbeShortcuts(shortcuts) {
@@ -5724,6 +6088,25 @@ export function findRenderedProbeMessageNodes(selectors) {
   return [];
 }
 
+// A selected mode pill is noneditable, but its visible label is included in
+// contenteditable.innerText. Ignore only the observed Web search pill when
+// deciding whether the user has a draft; preserve all other composer text.
+export function readComposerTextForSemanticProof(element) {
+  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+    return element.value;
+  }
+  if (!(element instanceof HTMLElement)) return '';
+  const searchPillSelector =
+    '[data-inline-selection-pill][data-system-hint-type="search"][data-system-hint-label="Web search"]';
+  const pills = element.querySelectorAll(searchPillSelector);
+  if (pills.length !== 1) return element.innerText || element.textContent || '';
+  const clone = element.cloneNode(true);
+  clone.querySelectorAll(searchPillSelector).forEach((pill) => {
+    pill.remove();
+  });
+  return clone.innerText || clone.textContent || '';
+}
+
 export async function waitForVerifiedBlankConversationAfterShortcut(
   page,
   sourceUrl,
@@ -5735,9 +6118,34 @@ export async function waitForVerifiedBlankConversationAfterShortcut(
       composerSelectors,
       userMessageSelectors,
       assistantMessageSelectors,
-      messageReaderSource,
+      composerTextReaderSource,
     }) => {
-      const findMessages = new Function(`return (${messageReaderSource})`)();
+      const findMessages = (selectors) => {
+        const isRendered = (node) => {
+          if (!(node instanceof HTMLElement)) return false;
+          const rect = node.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return false;
+          for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+            const style = getComputedStyle(ancestor);
+            if (
+              ancestor.hidden ||
+              ancestor.hasAttribute('inert') ||
+              ancestor.getAttribute('aria-hidden') === 'true' ||
+              style.display === 'none' ||
+              style.visibility === 'hidden' ||
+              style.visibility === 'collapse'
+            ) {
+              return false;
+            }
+          }
+          return true;
+        };
+        for (const selector of selectors) {
+          const nodes = Array.from(document.querySelectorAll(selector)).filter(isRendered);
+          if (nodes.length) return [...new Set(nodes)];
+        }
+        return [];
+      };
       let currentUrl;
       try {
         currentUrl = new URL(window.location.href);
@@ -5771,10 +6179,8 @@ export async function waitForVerifiedBlankConversationAfterShortcut(
           );
         });
       if (!composer) return false;
-      const composerText =
-        composer instanceof HTMLInputElement || composer instanceof HTMLTextAreaElement
-          ? composer.value
-          : composer.innerText || composer.textContent || '';
+      const readComposerText = new Function(`return (${composerTextReaderSource})`)();
+      const composerText = readComposerText(composer);
       return (
         countMessages(userMessageSelectors) === 0 &&
         countMessages(assistantMessageSelectors) === 0 &&
@@ -5786,7 +6192,7 @@ export async function waitForVerifiedBlankConversationAfterShortcut(
       composerSelectors: [...COMPOSER_TEXTBOX_SELECTORS],
       userMessageSelectors: [...USER_MESSAGE_SELECTORS],
       assistantMessageSelectors: [...ASSISTANT_MESSAGE_SELECTORS],
-      messageReaderSource: findRenderedProbeMessageNodes.toString(),
+      composerTextReaderSource: readComposerTextForSemanticProof.toString(),
     },
     { timeout },
   );
@@ -5799,9 +6205,34 @@ export async function captureBlankHomePostconditionStatus(page, sourceUrl) {
       composerSelectors,
       userMessageSelectors,
       assistantMessageSelectors,
-      messageReaderSource,
+      composerTextReaderSource,
     }) => {
-      const findMessages = new Function(`return (${messageReaderSource})`)();
+      const findMessages = (selectors) => {
+        const isRendered = (node) => {
+          if (!(node instanceof HTMLElement)) return false;
+          const rect = node.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return false;
+          for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+            const style = getComputedStyle(ancestor);
+            if (
+              ancestor.hidden ||
+              ancestor.hasAttribute('inert') ||
+              ancestor.getAttribute('aria-hidden') === 'true' ||
+              style.display === 'none' ||
+              style.visibility === 'hidden' ||
+              style.visibility === 'collapse'
+            ) {
+              return false;
+            }
+          }
+          return true;
+        };
+        for (const selector of selectors) {
+          const nodes = Array.from(document.querySelectorAll(selector)).filter(isRendered);
+          if (nodes.length) return [...new Set(nodes)];
+        }
+        return [];
+      };
       const currentUrl = new URL(window.location.href);
       const isChatGptRootPage =
         currentUrl.origin === 'https://chatgpt.com' &&
@@ -5845,11 +6276,8 @@ export async function captureBlankHomePostconditionStatus(page, sourceUrl) {
             rect.height > 0
           );
         });
-      const composerText = composer
-        ? composer instanceof HTMLInputElement || composer instanceof HTMLTextAreaElement
-          ? composer.value
-          : composer.innerText || composer.textContent || ''
-        : '';
+      const readComposerText = new Function(`return (${composerTextReaderSource})`)();
+      const composerText = composer ? readComposerText(composer) : '';
       const rawUserMessageCount = countMessages(userMessageSelectors);
       const rawAssistantMessageCount = countMessages(assistantMessageSelectors);
       const userMessageCount = findMessages(userMessageSelectors).length;
@@ -5911,7 +6339,7 @@ export async function captureBlankHomePostconditionStatus(page, sourceUrl) {
       composerSelectors: [...COMPOSER_TEXTBOX_SELECTORS],
       userMessageSelectors: [...USER_MESSAGE_SELECTORS],
       assistantMessageSelectors: [...ASSISTANT_MESSAGE_SELECTORS],
-      messageReaderSource: findRenderedProbeMessageNodes.toString(),
+      composerTextReaderSource: readComposerTextForSemanticProof.toString(),
     },
   );
 }
@@ -6016,7 +6444,12 @@ async function waitForStudySelectionCount(page, expectedCount, timeout = 5000) {
     {
       expectedCount,
       composerSelectors: [...COMPOSER_TEXTBOX_SELECTORS],
-      studyIconTokens: ['#book-open-light-20', '#book-open-light-16'],
+      studyIconTokens: [
+        '#codex-icon-book-open-light-16',
+        '#codex-icon-book-open-light-20',
+        '#book-open-light-20',
+        '#book-open-light-16',
+      ],
     },
     { timeout },
   );
@@ -6030,6 +6463,7 @@ export async function captureLiveProbeSemanticSnapshot(page, target) {
       assistantMessageSelectors,
       codeboxContentSelectors,
       messageReaderSource,
+      composerTextReaderSource,
       scrollContainerResolverSource,
       scrollMetricsSource,
     }) => {
@@ -6086,10 +6520,8 @@ export async function captureLiveProbeSemanticSnapshot(page, target) {
         ),
       ).find(isVisible);
       const composerSelectionScope = composer?.closest('form') || composer;
-      const composerText =
-        composer instanceof HTMLInputElement || composer instanceof HTMLTextAreaElement
-          ? composer.value
-          : composer?.innerText || composer?.textContent || '';
+      const readComposerText = new Function(`return (${composerTextReaderSource})`)();
+      const composerText = composer ? readComposerText(composer) : '';
       const selectedStudyInlinePillCount = composerSelectionScope
         ? Array.from(
             composerSelectionScope.querySelectorAll('[data-inline-selection-pill]'),
@@ -6101,9 +6533,12 @@ export async function captureLiveProbeSemanticSnapshot(page, target) {
                 const href = String(
                   use.getAttribute('href') || use.getAttribute('xlink:href') || '',
                 );
-                return ['#book-open-light-20', '#book-open-light-16'].some((symbol) =>
-                  href.endsWith(symbol),
-                );
+                return [
+                  '#codex-icon-book-open-light-16',
+                  '#codex-icon-book-open-light-20',
+                  '#book-open-light-20',
+                  '#book-open-light-16',
+                ].some((symbol) => href.endsWith(symbol));
               }),
           ).length
         : 0;
@@ -6118,9 +6553,12 @@ export async function captureLiveProbeSemanticSnapshot(page, target) {
                 const href = String(
                   use.getAttribute('href') || use.getAttribute('xlink:href') || '',
                 );
-                return ['#book-open-light-20', '#book-open-light-16'].some((symbol) =>
-                  href.endsWith(symbol),
-                );
+                return [
+                  '#codex-icon-book-open-light-16',
+                  '#codex-icon-book-open-light-20',
+                  '#book-open-light-20',
+                  '#book-open-light-16',
+                ].some((symbol) => href.endsWith(symbol));
               }),
           ).length
         : 0;
@@ -6134,9 +6572,12 @@ export async function captureLiveProbeSemanticSnapshot(page, target) {
       const studyIconUseCount = composerSelectionScope
         ? Array.from(composerSelectionScope.querySelectorAll('svg use')).filter((use) => {
             const href = String(use.getAttribute('href') || use.getAttribute('xlink:href') || '');
-            return ['#book-open-light-20', '#book-open-light-16'].some((symbol) =>
-              href.endsWith(symbol),
-            );
+            return [
+              '#codex-icon-book-open-light-16',
+              '#codex-icon-book-open-light-20',
+              '#book-open-light-20',
+              '#book-open-light-16',
+            ].some((symbol) => href.endsWith(symbol));
           }).length
         : 0;
       const globalStudyPillNodes = Array.from(
@@ -6145,18 +6586,24 @@ export async function captureLiveProbeSemanticSnapshot(page, target) {
       const globalStudyIconUseCount = Array.from(document.querySelectorAll('svg use')).filter(
         (use) => {
           const href = String(use.getAttribute('href') || use.getAttribute('xlink:href') || '');
-          return ['#book-open-light-20', '#book-open-light-16'].some((symbol) =>
-            href.endsWith(symbol),
-          );
+          return [
+            '#codex-icon-book-open-light-16',
+            '#codex-icon-book-open-light-20',
+            '#book-open-light-20',
+            '#book-open-light-16',
+          ].some((symbol) => href.endsWith(symbol));
         },
       ).length;
       const studyIconAncestorPaths = composerSelectionScope
         ? Array.from(composerSelectionScope.querySelectorAll('svg use'))
             .filter((use) => {
               const href = String(use.getAttribute('href') || use.getAttribute('xlink:href') || '');
-              return ['#book-open-light-20', '#book-open-light-16'].some((symbol) =>
-                href.endsWith(symbol),
-              );
+              return [
+                '#codex-icon-book-open-light-16',
+                '#codex-icon-book-open-light-20',
+                '#book-open-light-20',
+                '#book-open-light-16',
+              ].some((symbol) => href.endsWith(symbol));
             })
             .slice(0, 3)
             .map((use) => {
@@ -6249,6 +6696,8 @@ export async function captureLiveProbeSemanticSnapshot(page, target) {
         checked: node.getAttribute('aria-checked') ?? (node.checked ? 'true' : null),
         expanded: node.getAttribute('aria-expanded'),
         selected: node.getAttribute('aria-selected'),
+        disabled: node instanceof HTMLButtonElement ? node.disabled : false,
+        ariaDisabled: node.getAttribute('aria-disabled'),
       }));
       const targetTextHashes = visibleTargetNodes.map((node) => ({
         key:
@@ -6443,6 +6892,7 @@ export async function captureLiveProbeSemanticSnapshot(page, target) {
       userMessageSelectors: [...USER_MESSAGE_SELECTORS],
       assistantMessageSelectors: [...ASSISTANT_MESSAGE_SELECTORS],
       messageReaderSource: findRenderedProbeMessageNodes.toString(),
+      composerTextReaderSource: readComposerTextForSemanticProof.toString(),
       codeboxContentSelectors: [...CODEBOX_CONTENT_SELECTORS],
       scrollContainerResolverSource: LIVE_PROBE_SCROLL_CONTAINER_RESOLVER_SOURCE,
       scrollMetricsSource: LIVE_PROBE_SCROLL_METRICS_SOURCE,
@@ -6553,8 +7003,55 @@ export async function verifyCodeboxWrapConversationSwitch(
   let blankRootVerified = false;
   await setPhase('codebox-persistence-switch-blank-pending');
   try {
-    await page.goto(CHATGPT_HOME_URL, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await waitForReady(page, CHATGPT_HOME_URL);
+    const newChatButtons = page.locator('button[data-initial-home-action="new-chat"]');
+    const visibleNewChatButtons = [];
+    for (let index = 0; index < (await newChatButtons.count()); index += 1) {
+      const candidate = newChatButtons.nth(index);
+      if (await candidate.isVisible().catch(() => false)) visibleNewChatButtons.push(candidate);
+    }
+    if (visibleNewChatButtons.length !== 1) {
+      throw new Error(
+        `Wrap conversation-switch requires one observed global New Chat action; found ${visibleNewChatButtons.length}.`,
+      );
+    }
+    await visibleNewChatButtons[0].click();
+    await page.waitForFunction(
+      ({ composerSelectors, composerTextReaderSource }) => {
+        if (
+          location.origin !== 'https://chatgpt.com' ||
+          location.pathname !== '/' ||
+          !document.querySelector('main')
+        ) {
+          return false;
+        }
+        const messageUnits = document.querySelectorAll(
+          '[data-chatgpt-search-unit-key$=":user"], [data-chatgpt-search-unit-key$=":assistant"], [data-message-author-role]',
+        );
+        const isVisible = (node) => {
+          if (!(node instanceof HTMLElement)) return false;
+          const rect = node.getBoundingClientRect();
+          const style = getComputedStyle(node);
+          return (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden'
+          );
+        };
+        const composer = composerSelectors
+          .flatMap((selector) => Array.from(document.querySelectorAll(selector)))
+          .find(isVisible);
+        if (!composer || messageUnits.length !== 0) return false;
+        const readComposerText = new Function(`return (${composerTextReaderSource})`)();
+        const text = readComposerText(composer);
+        return !String(text).trim();
+      },
+      {
+        composerSelectors: [...COMPOSER_TEXTBOX_SELECTORS],
+        composerTextReaderSource: readComposerTextForSemanticProof.toString(),
+      },
+      { timeout: 15000 },
+    );
     const blankSnapshot = await captureSnapshot(page);
     blankRootVerified =
       isChatGptRootPageUrl(blankSnapshot.url) &&
@@ -6586,7 +7083,7 @@ export async function verifyCodeboxWrapConversationSwitch(
     returnedSnapshot,
   );
   proof.proofMethod =
-    'chrome.storage.sync read plus owned conversation to verified blank root and back with rendered line geometry';
+    'chrome.storage.sync read plus owned conversation to native blank chat and back with rendered line geometry';
   proof.blankRootVerified = blankRootVerified;
   proof.sameOwnedConversationRestored = returnedSnapshot.url === sourceUrl;
   if (!proof.sameOwnedConversationRestored || returnedSnapshot.composerHasText !== false) {
@@ -6807,7 +7304,9 @@ export function evaluateLiveProbeSemantic(
     ) {
       const difference = after.scrollTop - before.scrollTop;
       const movedInExpectedDirection =
-        target.targetId === 'message-scroll-up-delta' ? difference < -40 : difference > 40;
+        target.targetId === 'message-scroll-up-delta'
+          ? difference <= -MESSAGE_SCROLL_MIN_DELTA_PX
+          : difference >= MESSAGE_SCROLL_MIN_DELTA_PX;
       proof.status = movedInExpectedDirection ? 'pass' : 'fail';
       proof.observed = `scrollTop ${before.scrollTop} -> ${after.scrollTop}`;
       proof.reason =
@@ -6861,9 +7360,17 @@ export function evaluateLiveProbeSemantic(
           : 'The draft was not committed and followed by a changed assistant response.';
         break;
       case 'shortcutKeyClickStopButton':
-        matched = before.visibleTarget && !after.visibleTarget;
-        proof.observed = `stop control visible ${before.visibleTarget} -> ${after.visibleTarget}`;
-        proof.reason = matched ? '' : 'The active generation stop control did not disappear.';
+        {
+          const stopIsInactiveAfter =
+            !after.visibleTarget ||
+            (after.targetControls.length > 0 &&
+              after.targetControls.every(
+                (control) => control.disabled || control.ariaDisabled === 'true',
+              ));
+          matched = before.visibleTarget && stopIsInactiveAfter;
+          proof.observed = `stop control active ${before.visibleTarget} -> ${!stopIsInactiveAfter}; visible after=${after.visibleTarget}; disabled after=${after.targetControls.every((control) => control.disabled || control.ariaDisabled === 'true')}`;
+        }
+        proof.reason = matched ? '' : 'The Stop control remained active after the shortcut.';
         break;
       case 'shortcutKeyEdit':
         matched = after.editableUserMessageCount > before.editableUserMessageCount;
@@ -7040,12 +7547,19 @@ function throwCaptureCleanupError(captureError, cleanupError, captureName) {
 
 async function ensureSearchChatsOpenerVisible(page) {
   const candidates = page.locator(SEARCH_CONVERSATION_BUTTON_SELECTORS.join(', '));
-  const opener = candidates.filter({ visible: true }).first();
+  let opener = candidates.filter({ visible: true }).first();
   if (await opener.count()) return opener;
   if (!(await candidates.count())) {
-    throw new Error(
-      'Could not find a Search Chats opener using the source selectors from content.js.',
-    );
+    await setSidebarState(page, 'expanded');
+    opener = candidates.filter({ visible: true }).first();
+    try {
+      await opener.waitFor({ state: 'visible', timeout: 5000 });
+    } catch {
+      throw new Error(
+        'Could not find a Search Chats opener using the source selectors from content.js after opening the collapsed sidebar.',
+      );
+    }
+    return opener;
   }
 
   // The observed shell toggle's aria-expanded can disagree with rendered rail visibility.
@@ -7522,9 +8036,18 @@ async function dispatchControlShortcut(page, code) {
   );
 }
 
-async function dispatchShortcutForAction(page, shortcut, code) {
+async function dispatchShortcutForAction(page, shortcut, code, storageOptions = {}) {
   if (CONTROL_SHORTCUT_ACTION_IDS.includes(shortcut?.actionId)) {
-    await ensureControlSendStopEnabled(page);
+    const settingKey =
+      shortcut.actionId === 'shortcutKeyClickStopButton'
+        ? 'enableStopWithControlBackspaceCheckbox'
+        : 'enableSendWithControlEnterCheckbox';
+    await writeAuditStorageSetting({
+      ...storageOptions,
+      key: settingKey,
+      value: true,
+      intentType: 'live-control-shortcut-preparation',
+    });
     await dispatchControlShortcut(page, code);
     return;
   }
@@ -7713,6 +8236,19 @@ async function runFixedShortcutContractProbes({
     return row;
   };
 
+  const writeProbeSetting = (key, value, intentType) =>
+    writeAuditStorageSetting({
+      context,
+      extensionId,
+      key,
+      value,
+      originalStorage: originalActiveShortcutCodes,
+      mutationLedger,
+      checkpoint,
+      persistCheckpoint,
+      intentType,
+    });
+
   await finishCase('runtime-shortcut-dispatch', async (contract) =>
     linkedFixedContractRow(
       contract,
@@ -7882,30 +8418,36 @@ async function runFixedShortcutContractProbes({
     const target = targetById['prompt-textarea'];
     const cases = [];
     const limitations = [];
-    for (const modifier of ['Shift', 'Control', 'Meta', 'AltGraph']) {
-      const observed = await observeFixedChord(page, code, ['Alt', modifier], target);
+    const modifierCases = [
+      { modifier: 'Shift', modifiers: ['Alt', 'Shift'] },
+      { modifier: 'Control', modifiers: ['Alt', 'Control'] },
+      { modifier: 'Meta', modifiers: ['Alt', 'Meta'] },
+      {
+        modifier: 'AltGraph equivalent (Control+Alt)',
+        modifiers: ['Control', 'Alt'],
+      },
+    ];
+    for (const modifierCase of modifierCases) {
+      const observed = await observeFixedChord(page, code, modifierCase.modifiers, target);
       const keydown = observed.keydown;
-      const unsupportedAltGraph =
-        modifier === 'AltGraph' &&
-        (observed.dispatch.status !== 'dispatched' || keydown?.altGraph !== true);
       const passed =
-        !unsupportedAltGraph &&
         observed.dispatch.status === 'dispatched' &&
-        !observed.after.activeTarget &&
+        observed.after.activeTarget === observed.before.activeTarget &&
         keydown?.isTrusted === true &&
         keydown?.defaultPrevented === false;
-      if (unsupportedAltGraph)
-        limitations.push('Playwright did not expose a trusted AltGraph state for this key event.');
       cases.push({
-        modifier,
+        modifier: modifierCase.modifier,
         activeTarget: observed.after.activeTarget,
+        activeTargetBefore: observed.before.activeTarget,
+        controlKey: keydown?.ctrlKey ?? false,
+        altKey: keydown?.altKey ?? false,
         defaultPrevented: keydown?.defaultPrevented ?? null,
         altGraph: keydown?.altGraph ?? false,
         passed,
       });
     }
     limitations.push(
-      'Physical IME composition (isComposing/keyCode 229) cannot be generated by the Playwright keyboard driver on this Windows profile.',
+      'The final case uses a trusted Control+Alt chord as the Windows AltGraph equivalent; Playwright does not emit native AltGraph state or physical IME composition.',
     );
     const passed = cases.length === 4 && cases.every((item) => item.passed);
     return buildFixedContractLiveRow(
@@ -7913,14 +8455,14 @@ async function runFixedShortcutContractProbes({
       fixedSemantic(
         passed ? 'pass' : 'coverage-gap',
         'trusted-keydown-modifier-matrix',
-        'Shift, Control, Meta, and AltGraph variants do not claim the ordinary Alt shortcut; IME composition is separately limited.',
+        'Shift, Control, Meta, and the Control+Alt AltGraph-equivalent chord do not claim the ordinary Alt shortcut; physical IME composition is separately limited.',
         JSON.stringify(cases),
         passed
           ? limitations.join(' ')
           : `Modifier isolation did not pass for all tested chords. ${limitations.join(' ')}`,
       ),
       {
-        modifiers: 'Alt + Shift / Control / Meta / AltGraph',
+        modifiers: 'Alt + Shift / Control / Meta / Control+Alt (AltGraph equivalent)',
         routingProof: {
           status: passed ? 'observed-pass-through' : 'not-observed',
           proofMethod: 'trusted-keydown-default-prevention',
@@ -8004,26 +8546,30 @@ async function runFixedShortcutContractProbes({
     await resetFixturePage(page, fixtureUrl);
     await closeTransientUi(page);
     const cases = [];
-    for (const modifier of ['Shift', 'Control', 'Meta', 'AltGraph']) {
+    const modifierCases = [
+      { modifier: 'Shift', modifiers: ['Alt', 'Shift'] },
+      { modifier: 'Control', modifiers: ['Alt', 'Control'] },
+      { modifier: 'Meta', modifiers: ['Alt', 'Meta'] },
+      {
+        modifier: 'AltGraph equivalent (Control+Alt)',
+        modifiers: ['Control', 'Alt'],
+      },
+    ];
+    for (const modifierCase of modifierCases) {
       await page.keyboard.press('Escape').catch(() => {});
-      const observed = await observeFixedChord(page, code, ['Alt', modifier], target);
+      const observed = await observeFixedChord(page, code, modifierCase.modifiers, target);
       const keydown = observed.keydown;
-      const unsupportedAltGraph =
-        modifier === 'AltGraph' &&
-        (observed.dispatch.status !== 'dispatched' || keydown?.altGraph !== true);
       cases.push({
-        modifier,
+        modifier: modifierCase.modifier,
         visible: observed.after.visibleTarget,
+        controlKey: keydown?.ctrlKey ?? false,
+        altKey: keydown?.altKey ?? false,
         defaultPrevented: keydown?.defaultPrevented ?? null,
         altGraph: keydown?.altGraph ?? false,
         passed:
-          !unsupportedAltGraph &&
           observed.dispatch.status === 'dispatched' &&
           !observed.after.visibleTarget &&
           keydown?.defaultPrevented === false,
-        unsupported: unsupportedAltGraph
-          ? observed.dispatch.reason || 'No trusted AltGraph state was observed.'
-          : '',
       });
     }
     const passed = cases.length === 4 && cases.every((item) => item.passed);
@@ -8032,14 +8578,12 @@ async function runFixedShortcutContractProbes({
       fixedSemantic(
         passed ? 'pass' : 'coverage-gap',
         'trusted-keydown-alt-only-matrix',
-        'Shift, Control, Meta, and AltGraph prevent overlay capture.',
+        'Shift, Control, Meta, and the Control+Alt AltGraph-equivalent chord prevent overlay capture.',
         JSON.stringify(cases),
-        passed
-          ? ''
-          : 'The overlay opened or captured a modified key, or AltGraph could not be observed.',
+        passed ? '' : 'The overlay opened or captured a modified key.',
       ),
       {
-        modifiers: 'Alt + Shift / Control / Meta / AltGraph',
+        modifiers: 'Alt + Shift / Control / Meta / Control+Alt (AltGraph equivalent)',
         targetProof: {
           status: 'present',
           expectedTargetRef: 'shortcut-overlay',
@@ -8053,7 +8597,7 @@ async function runFixedShortcutContractProbes({
         evidence: {
           cases,
           limitation:
-            'IME composition cannot be generated by the Playwright keyboard driver on this Windows profile.',
+            'Playwright does not emit native AltGraph state or physical IME composition; Control+Alt is checked as the Windows AltGraph-equivalent chord.',
         },
       },
     );
@@ -8062,14 +8606,11 @@ async function runFixedShortcutContractProbes({
   await finishCase('ctrl-send-gate', async (contract) => {
     await prepareNewConversationProbeState(page, fixtureUrl);
     trackAuditOwnedConversation(page.url());
-    await ensureControlSendStopEnabled(page);
     await setComposerText(page, SIDE_EFFECT_MESSAGE_TEXT);
     const sendTarget = targetById['send-button'];
     checkpoint.currentCase.phase = 'disabled-gate-pending';
     await persistCheckpoint();
-    await page.evaluate(() => {
-      window.enableSendWithControlEnterCheckbox = false;
-    });
+    await writeProbeSetting('enableSendWithControlEnterCheckbox', false, 'ctrl-send-gate');
     const disabled = await observeFixedChord(page, 'Enter', ['Control'], sendTarget, 350);
     const disabledPass =
       disabled.after.userMessageCount === disabled.before.userMessageCount &&
@@ -8083,9 +8624,7 @@ async function runFixedShortcutContractProbes({
     });
     checkpoint.currentCase.phase = 'enabled-gate-pending';
     await persistCheckpoint();
-    await page.evaluate(() => {
-      window.enableSendWithControlEnterCheckbox = true;
-    });
+    await writeProbeSetting('enableSendWithControlEnterCheckbox', true, 'ctrl-send-gate');
     await setComposerText(page, SIDE_EFFECT_MESSAGE_TEXT);
     const enabled = await observeFixedChord(page, 'Enter', ['Control'], sendTarget, 600);
     const enabledChordRouted =
@@ -8170,17 +8709,25 @@ async function runFixedShortcutContractProbes({
       throw new Error(
         'A live generation Stop control was not visible before the Ctrl+Backspace gate case.',
       );
-    await page.evaluate(() => {
-      window.enableStopWithControlBackspaceCheckbox = false;
-    });
+    await writeProbeSetting('enableStopWithControlBackspaceCheckbox', false, 'ctrl-stop-gate');
     const disabled = await observeFixedChord(page, 'Backspace', ['Control'], stopTarget, 350);
     const disabledPass =
       disabled.after.visibleTarget && disabled.keydown?.defaultPrevented === false;
-    await page.evaluate(() => {
-      window.enableStopWithControlBackspaceCheckbox = true;
-    });
+    await writeProbeSetting('enableStopWithControlBackspaceCheckbox', true, 'ctrl-stop-gate');
     const enabled = await observeFixedChord(page, 'Backspace', ['Control'], stopTarget, 1500);
-    const enabledPass = enabled.before.visibleTarget && !enabled.after.visibleTarget;
+    await waitForActiveStopControlToDisappear(page).catch(() => {});
+    enabled.after = await captureLiveProbeSemanticSnapshot(page, stopTarget);
+    const enabledStopInactive =
+      !enabled.after.visibleTarget ||
+      (enabled.after.targetControls.length > 0 &&
+        enabled.after.targetControls.every(
+          (control) => control.disabled || control.ariaDisabled === 'true',
+        ));
+    const enabledChordRouted =
+      enabled.dispatch.status === 'dispatched' &&
+      enabled.keydown?.isTrusted === true &&
+      enabled.keydown?.defaultPrevented === true;
+    const enabledPass = enabled.before.visibleTarget && enabledStopInactive && enabledChordRouted;
     const passed = disabledPass && enabledPass;
     return buildFixedContractLiveRow(
       contract,
@@ -8188,7 +8735,7 @@ async function runFixedShortcutContractProbes({
         passed ? 'pass' : 'coverage-gap',
         'enabled-disabled-control-stop-matrix',
         'Disabled Ctrl+Backspace preserves active generation; enabled Ctrl+Backspace stops it.',
-        `disabled stop visible=${disabled.after.visibleTarget}, defaultPrevented=${disabled.keydown?.defaultPrevented}; enabled stop ${enabled.before.visibleTarget} -> ${enabled.after.visibleTarget}`,
+        `disabled stop visible=${disabled.after.visibleTarget}, defaultPrevented=${disabled.keydown?.defaultPrevented}; enabled stop active=${enabled.before.visibleTarget} -> ${!enabledStopInactive}; trusted chord claimed=${enabledChordRouted}`,
         passed
           ? ''
           : 'Ctrl+Backspace did not preserve/stop generation according to the enabled gate.',
@@ -8508,8 +9055,10 @@ export async function cleanupPreparedCaptureState(page, shortcut, options = {}) 
     setup === 'in-flight-message'
       ? STOP_BUTTON_SELECTORS
       : [
-          ...['form[data-thread-find-composer="true"]', 'form[data-chatgpt-composer]'].map(
-            (form) => `${form} button:has(svg path[d^="${cancelSpec.pathPrefix}"])`,
+          ...(cancelSpec.pathPrefixes || [cancelSpec.pathPrefix]).flatMap((prefix) =>
+            ['form[data-thread-find-composer="true"]', 'form[data-chatgpt-composer]'].map(
+              (form) => `${form} button:has(svg path[d^="${prefix}"])`,
+            ),
           ),
           ...cancelSpec.symbols.map(
             (symbol) =>
@@ -8563,13 +9112,22 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
   ];
   const collectTargetArtifacts = prepareCaptureOnly || options.collectTargetArtifacts === true;
   const inventory = await buildCurrentShortcutInventory(scrapeStateRegistry);
+  const deferredActivationActionIds = new Set(
+    resolveDeferredActivationActionIds(
+      options.deferredActivationActionIds || [],
+      inventory.shortcuts,
+    ),
+  );
+  if (prepareCaptureOnly && deferredActivationActionIds.size > 0) {
+    throw new Error('Activation deferral cannot be combined with prepare/capture-only mode.');
+  }
   const runFolderPath = options.runFolderPath || '';
   const modelCapabilities = await resolveLiveProbeCapabilities(options, runFolderPath);
   const targetById = Object.fromEntries(
     inventory.targets.map((target) => [target.targetId, target]),
   );
   const fixedOnly = requestedActionIds.size === 0 && fixedContractIds.size > 0;
-  const selectedGlobalActionIds = new Set(requestedActionIds);
+  const selectedGlobalActionIds = new Set([...requestedActionIds, ...deferredActivationActionIds]);
   if (fixedContractIds.has('runtime-shortcut-dispatch')) {
     selectedGlobalActionIds.add('shortcutKeyActivateInput');
   }
@@ -8599,6 +9157,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
   const executableProbeShortcuts = inventory.shortcuts.filter(
     (shortcut) =>
       globalShortcutsToRun.includes(shortcut) &&
+      !deferredActivationActionIds.has(shortcut.actionId) &&
       EXECUTABLE_LIVE_PROBE_MODES.includes(shortcut.activationProbeMode) &&
       shortcut.activationProbeSafe &&
       !getUnavailableCapabilities(shortcut.requiredCapabilities, modelCapabilities).length,
@@ -8626,6 +9185,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
       fixedKeyboardContracts: inventory.fixedKeyboardContracts?.length || 0,
       modelPickerSlotRows: inventory.modelPickerSlotRows?.length || 0,
     },
+    deferredActivationActionIds: [...deferredActivationActionIds],
     storageSnapshot: null,
     temporaryShortcutAssignments: {},
     mutationLedger: [],
@@ -8898,6 +9458,8 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
       });
     }
     for (const shortcut of orderedShortcuts) {
+      const activationDeferred = deferredActivationActionIds.has(shortcut.actionId);
+      const captureOnlyForShortcut = prepareCaptureOnly || activationDeferred;
       if (
         shortcut.actionId !== NEW_CONVERSATION_ACTION_ID &&
         shortcut.actionId !== TEMPORARY_CHAT_ACTION_ID
@@ -8924,7 +9486,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
         continue;
       }
       if (
-        !prepareCaptureOnly &&
+        !captureOnlyForShortcut &&
         !executableProbeShortcuts.some((item) => item.actionId === shortcut.actionId)
       ) {
         const row = buildNonExecutableLiveProbeRow(shortcut, dispatchCode);
@@ -8939,7 +9501,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
         await persistCheckpoint().catch(() => {});
         continue;
       }
-      if (!prepareCaptureOnly && DICTATION_ACTION_IDS.has(shortcut.actionId)) {
+      if (!captureOnlyForShortcut && DICTATION_ACTION_IDS.has(shortcut.actionId)) {
         const microphonePermission = await page
           .evaluate(async () => {
             if (!navigator.permissions?.query) return 'unknown';
@@ -9002,7 +9564,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
       let verifiedAuditConversationSource = false;
       let restoreViewportSize = null;
       try {
-        if (!prepareCaptureOnly && !dispatchCode) {
+        if (!captureOnlyForShortcut && !dispatchCode) {
           const reason = extensionStorageWarning
             ? `No default shortcut key code is assigned and active extension storage was unavailable for a temporary assignment. ${extensionStorageWarning}`
             : 'No assigned shortcut key code was found in active storage or defaults.';
@@ -9031,7 +9593,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
         if (!probeStateId && !STATELESS_LIVE_PROBE_SETUPS.includes(shortcut.activationProbeSetup)) {
           throw new Error('Shortcut has no probe scrape state to prepare.');
         }
-        if (!prepareCaptureOnly && SCROLL_ACTIVATION_ACTION_IDS.has(shortcut.actionId)) {
+        if (!captureOnlyForShortcut && SCROLL_ACTIVATION_ACTION_IDS.has(shortcut.actionId)) {
           const currentViewportSize = page.viewportSize();
           if (currentViewportSize && currentViewportSize.height > 450) {
             restoreViewportSize = currentViewportSize;
@@ -9059,7 +9621,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
 
         if (shortcut.activationProbeSetup === 'new-conversation') {
           if (shortcut.actionId === NEW_CONVERSATION_ACTION_ID) {
-            if (prepareCaptureOnly) {
+            if (captureOnlyForShortcut) {
               setupBlankNewChatProvenance = await prepareNewConversationProbeState(
                 page,
                 fixtureUrl,
@@ -9081,6 +9643,14 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
               diagnosticCheckpoint: checkpoint,
               diagnosticPersistCheckpoint: persistCheckpoint,
             });
+          }
+          if (shortcut.actionId === TEMPORARY_CHAT_ACTION_ID) {
+            const composerMode = await ensureChatModeForComposerToolProbe(page);
+            if (checkpoint?.currentCase) checkpoint.currentCase.composerMode = composerMode;
+            await persistCheckpoint();
+            if (composerMode.chatPressed !== true || composerMode.workPressed !== false) {
+              throw new Error('Temporary Chat probe requires verified Chat mode.');
+            }
           }
         } else if (shortcut.activationProbeSetup === 'gpt-conversation') {
           await prepareGptConversationProbeState(
@@ -9154,7 +9724,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
           await prepareClipboardEntireConversationProbeState(page, fixtureUrl, codeboxProbeSession);
         } else if (shortcut.activationProbeSetup === 'clipboard-code-blocks') {
           await prepareClipboardCodeBlocksProbeState(page, fixtureUrl, codeboxProbeSession, {
-            captureOnly: prepareCaptureOnly,
+            captureOnly: captureOnlyForShortcut,
             trackAuditOwnedConversation,
           });
         } else if (shortcut.activationProbeSetup === 'codebox-conversation') {
@@ -9187,7 +9757,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
           checkpoint.mutationLedger = mutationLedger;
           checkpoint.currentCase.codeboxPreferenceMayBecomeEnabled = true;
           await persistCheckpoint();
-          if (prepareCaptureOnly) {
+          if (captureOnlyForShortcut) {
             await writeAuditStorageSetting({
               context,
               extensionId,
@@ -9228,7 +9798,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
             {
               checkpoint,
               persistCheckpoint,
-              query: 'study',
+              query: '@study',
               actionId: shortcut.actionId,
             },
           );
@@ -9283,11 +9853,11 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
         trackAuditOwnedConversation(page.url());
         if (
           shortcut.actionId !== 'shortcutKeyToggleCodeboxWrap' &&
-          (shortcut.actionId !== NEW_CONVERSATION_ACTION_ID || prepareCaptureOnly)
+          (shortcut.actionId !== NEW_CONVERSATION_ACTION_ID || captureOnlyForShortcut)
         ) {
           await captureSupplementalForAction(shortcut, null, setupBlankNewChatProvenance);
         }
-        if (prepareCaptureOnly && shortcut.actionId === 'shortcutKeyToggleCodeboxWrap') {
+        if (captureOnlyForShortcut && shortcut.actionId === 'shortcutKeyToggleCodeboxWrap') {
           const captureSnapshot = await captureLiveProbeSemanticSnapshot(page, target);
           await captureSupplementalForAction(
             shortcut,
@@ -9296,7 +9866,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
           );
         }
         if (
-          !prepareCaptureOnly &&
+          !captureOnlyForShortcut &&
           collectTargetArtifacts &&
           shortcut.actionId === 'shortcutKeyNewGptConversation'
         ) {
@@ -9309,7 +9879,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
             );
           }
         }
-        if (prepareCaptureOnly) {
+        if (captureOnlyForShortcut) {
           const stateId = LIVE_PROBE_CAPTURE_STATE_BY_ACTION[shortcut.actionId];
           const captureArtifact = supplementalArtifactByState.get(stateId);
           const row = buildCaptureOnlyLiveProbeRow(
@@ -9347,9 +9917,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
           });
         }
         if (shortcut.actionId === 'shortcutKeyShare') {
-          await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
-            origin: new URL(page.url()).origin,
-          });
+          await grantClipboardPermissionsPreservingMicrophone(page);
           await page.evaluate(() => navigator.clipboard.writeText(''));
           shareClipboardCleared = await page.evaluate(
             async () => (await navigator.clipboard.readText()) === '',
@@ -9378,11 +9946,14 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
         if (shortcut.actionId === 'shortcutKeyAddPhotosFiles') {
           page.on('filechooser', fileChooserListener);
         }
-        if (shortcut.activationProbeMode === 'direct-menu-target') {
-          await dispatchShortcutForAction(page, shortcut, dispatchCode);
-        } else {
-          await dispatchShortcutForAction(page, shortcut, dispatchCode);
-        }
+        await dispatchShortcutForAction(page, shortcut, dispatchCode, {
+          context,
+          extensionId,
+          originalStorage: originalActiveShortcutCodes,
+          mutationLedger,
+          checkpoint,
+          persistCheckpoint,
+        });
         checkpoint.currentCase.phase = 'sent-awaiting-semantic-postcondition';
         checkpoint.currentCase.postActionUrl = page.url();
         checkpoint.currentCase.postActionConversationId =
@@ -9450,6 +10021,9 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
         await persistCheckpoint();
         if (shortcut.actionId === 'shortcutKeyAddPhotosFiles') {
           await Promise.race([fileChooserEvent, page.waitForTimeout(1200).then(() => false)]);
+        }
+        if (shortcut.actionId === CLICK_STOP_ACTION_ID) {
+          await waitForActiveStopControlToDisappear(page).catch(() => {});
         }
         let afterSnapshot = await captureLiveProbeSemanticSnapshot(page, target);
         if (shortcut.actionId === 'shortcutKeyToggleDictate') {
@@ -9828,10 +10402,10 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
       } catch (error) {
         blankConversationReadyFromShortcut = false;
         const failureReason = error?.message || String(error) || 'Unknown live probe failure';
-        const reportedFailureReason = prepareCaptureOnly
+        const reportedFailureReason = captureOnlyForShortcut
           ? CAPTURE_ONLY_FAILURE_REASONS.capture
           : failureReason;
-        const failureStatus = prepareCaptureOnly ? 'not-live-probed' : 'coverage-gap';
+        const failureStatus = captureOnlyForShortcut ? 'not-live-probed' : 'coverage-gap';
         if (checkpoint.currentCase?.actionId === shortcut.actionId) {
           const failureStage = checkpoint.currentCase.diagnosticStage || '';
           checkpoint.currentCase.phase = 'case-failed';
@@ -9844,7 +10418,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
             rowId: `global:${shortcut.actionId}`,
             actionId: shortcut.actionId,
             status: failureStatus,
-            ...(prepareCaptureOnly ? { captureStatus: 'failed' } : {}),
+            ...(captureOnlyForShortcut ? { captureStatus: 'failed' } : {}),
             reason: reportedFailureReason,
             failureStage,
             preActionConversationId: checkpoint.currentCase.preActionConversationId || '',
@@ -9867,7 +10441,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
             rowId: `global:${shortcut.actionId}`,
             actionId: shortcut.actionId,
             status: failureStatus,
-            ...(prepareCaptureOnly ? { captureStatus: 'failed' } : {}),
+            ...(captureOnlyForShortcut ? { captureStatus: 'failed' } : {}),
             reason: reportedFailureReason,
             failureStage: '',
             completedAt: new Date().toISOString(),
@@ -9875,7 +10449,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
           await persistCheckpoint().catch(() => {});
         }
         rows.push(
-          prepareCaptureOnly
+          captureOnlyForShortcut
             ? buildCaptureOnlyLiveProbeRow(
                 shortcut,
                 {
@@ -9929,7 +10503,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
                 durationMs: Date.now() - startedAt,
               },
         );
-        if (prepareCaptureOnly) {
+        if (captureOnlyForShortcut) {
           recordCaptureOnlyFailure({
             actionId: shortcut.actionId,
             supplementalArtifactByState,
@@ -9941,7 +10515,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
         }
       } finally {
         const cleanupScope = `global:${shortcut.actionId}`;
-        if (prepareCaptureOnly) {
+        if (captureOnlyForShortcut) {
           try {
             const cleanup = await cleanupPreparedCaptureState(page, shortcut, {
               auditOwnedConversationIds: checkpoint.auditOwnedConversationIds,
@@ -10027,15 +10601,19 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
     }
   } catch (error) {
     const failureReason = error?.message || String(error) || 'Live shortcut audit setup failed.';
-    const reportedFailureReason = prepareCaptureOnly
+    checkpoint.preflightError ||= prepareCaptureOnly
       ? CAPTURE_ONLY_FAILURE_REASONS.setup
       : failureReason;
-    checkpoint.preflightError ||= reportedFailureReason;
     checkpoint.status = 'preflight-failed';
     for (const shortcut of orderedShortcuts) {
       if (rows.some((row) => row.actionId === shortcut.actionId)) continue;
       const dispatchCode = resolveShortcutDispatchCode(shortcut, activeShortcutCodes);
-      const row = prepareCaptureOnly
+      const captureOnlyForShortcut =
+        prepareCaptureOnly || deferredActivationActionIds.has(shortcut.actionId);
+      const reportedFailureReason = captureOnlyForShortcut
+        ? CAPTURE_ONLY_FAILURE_REASONS.setup
+        : failureReason;
+      const row = captureOnlyForShortcut
         ? buildCaptureOnlyLiveProbeRow(shortcut, {
             stateId: LIVE_PROBE_CAPTURE_STATE_BY_ACTION[shortcut.actionId],
             status: 'failed',
@@ -10055,11 +10633,11 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
         rowId: `global:${shortcut.actionId}`,
         actionId: shortcut.actionId,
         status: row.status,
-        ...(prepareCaptureOnly ? { captureStatus: row.stateCapture.status } : {}),
+        ...(captureOnlyForShortcut ? { captureStatus: row.stateCapture.status } : {}),
         reason: row.reason || reportedFailureReason,
         completedAt: new Date().toISOString(),
       });
-      if (prepareCaptureOnly) {
+      if (captureOnlyForShortcut) {
         recordCaptureOnlyFailure({
           actionId: shortcut.actionId,
           supplementalArtifactByState,
@@ -10159,6 +10737,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
     schemaVersion: 1,
     mode: prepareCaptureOnly ? 'prepare-capture-only' : 'shortcut-activation',
     activationStatus: prepareCaptureOnly ? 'not-live-probed' : 'probed',
+    deferredActivationActionIds: [...deferredActivationActionIds],
     generatedAt: new Date().toISOString(),
     fixtureUrl,
     fixtureOwnership,

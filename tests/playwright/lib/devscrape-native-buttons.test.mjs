@@ -11,13 +11,20 @@ test('Search setup proves rendered opener visibility independently of sidebar ar
     source.indexOf('const SEARCH_CONVERSATION_BUTTON_SELECTORS ='),
     source.indexOf('const SEARCH_DIALOG_VISIBLE_SELECTOR ='),
   );
+  const sidebarState = source.slice(
+    source.indexOf('async function setSidebarState('),
+    source.indexOf('async function getTurnMetas('),
+  );
   const helper = source.slice(
     source.indexOf('async function ensureSearchChatsOpenerVisible('),
     source.indexOf('async function captureSearchChatsDialog('),
   );
   const ensureVisible = vm.runInNewContext(
-    `${constants}\n${helper}\nensureSearchChatsOpenerVisible`,
-    { waitBeforeBrowserInteraction: async () => {} },
+    `${constants}\n${sidebarState}\n${helper}\nensureSearchChatsOpenerVisible`,
+    {
+      isChatGptRootPageUrl: () => false,
+      waitBeforeBrowserInteraction: async () => {},
+    },
   );
   const browser = await chromium.launch({ headless: true });
   try {
@@ -43,6 +50,116 @@ test('Search setup proves rendered opener visibility independently of sidebar ar
       }
       assert.equal(await page.evaluate(() => window.sidebarClicks), scenario === 'hidden' ? 1 : 0);
     }
+    await page.setContent('<main>Collapsed app-shell rail</main>');
+    await page.evaluate(() => {
+      window.sidebarKeyPresses = 0;
+      document.addEventListener('keydown', (event) => {
+        if (event.ctrlKey && event.shiftKey && event.code === 'KeyS') {
+          window.sidebarKeyPresses += 1;
+          document.body.insertAdjacentHTML(
+            'beforeend',
+            '<button aria-controls="app-shell-sidebar" aria-expanded="true">Toggle</button><button id="search-opener"><svg><use href="#codex-icon-magnifying-glass-lg-light-16"></use></svg></button>',
+          );
+        }
+      });
+    });
+    const keyboardOpened = await ensureVisible(page);
+    assert.equal(await keyboardOpened.isVisible(), true);
+    assert.equal(await page.evaluate(() => window.sidebarKeyPresses), 1);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('app-shell sidebar setup opens through Home peek and trusts rendered sidebar state', async () => {
+  const source = await readFile(new URL('./devscrape-wide-core.mjs', import.meta.url), 'utf8');
+  const sidebarState = source.slice(
+    source.indexOf('async function setSidebarState('),
+    source.indexOf('async function getTurnMetas('),
+  );
+  const setSidebar = vm.runInNewContext(`${sidebarState}\nsetSidebarState`, {
+    isChatGptRootPageUrl: () => false,
+    waitBeforeBrowserInteraction: async () => {},
+  });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <div data-app-shell-frame="true" data-app-shell-sidebar-open="false"></div>
+      <button id="home" data-sidebar-destination="builtin:home" data-slate-sidebar-peek-area="home" aria-current="page">Home</button>
+      <aside id="app-shell-sidebar" style="display:none"></aside>
+      <div id="header"></div>
+    `);
+    await page.evaluate(() => {
+      window.sidebarClicks = [];
+      window.togglePointerDowns = 0;
+      const frame = document.querySelector('[data-app-shell-frame="true"]');
+      const home = document.getElementById('home');
+      home.addEventListener('click', () => {
+        window.sidebarClicks.push('home');
+        let toggle = document.querySelector('button[aria-label="Toggle sidebar"]');
+        if (!toggle) {
+          toggle = document.createElement('button');
+          toggle.setAttribute('aria-label', 'Toggle sidebar');
+          toggle.setAttribute('aria-controls', 'app-shell-sidebar');
+          toggle.setAttribute('aria-expanded', 'true');
+          toggle.textContent = 'Toggle sidebar';
+          toggle.addEventListener('pointerdown', () => {
+            window.togglePointerDowns += 1;
+          });
+          toggle.addEventListener('click', () => {
+            window.sidebarClicks.push('toggle');
+            const expanded = frame.getAttribute('data-app-shell-sidebar-open') === 'true';
+            frame.setAttribute('data-app-shell-sidebar-open', String(!expanded));
+            toggle.setAttribute('aria-expanded', String(expanded));
+            toggle.style.display = expanded ? 'none' : '';
+          });
+          document.getElementById('header').append(toggle);
+        } else {
+          toggle.style.display = '';
+        }
+      });
+    });
+
+    await setSidebar(page, 'expanded');
+    assert.deepEqual(await page.evaluate(() => window.sidebarClicks), ['home', 'toggle']);
+    assert.equal(await page.evaluate(() => window.togglePointerDowns), 0);
+    assert.equal(
+      await page
+        .locator('[data-app-shell-frame="true"]')
+        .getAttribute('data-app-shell-sidebar-open'),
+      'true',
+    );
+
+    await setSidebar(page, 'collapsed');
+    assert.deepEqual(await page.evaluate(() => window.sidebarClicks), ['home', 'toggle', 'toggle']);
+    assert.equal(await page.evaluate(() => window.togglePointerDowns), 1);
+    assert.equal(
+      await page
+        .locator('[data-app-shell-frame="true"]')
+        .getAttribute('data-app-shell-sidebar-open'),
+      'false',
+    );
+    assert.equal(
+      await page.locator('button[aria-label="Toggle sidebar"]').getAttribute('aria-expanded'),
+      'true',
+    );
+
+    await setSidebar(page, 'expanded');
+    assert.deepEqual(await page.evaluate(() => window.sidebarClicks), [
+      'home',
+      'toggle',
+      'toggle',
+      'home',
+      'toggle',
+    ]);
+    assert.equal(await page.evaluate(() => window.togglePointerDowns), 1);
+    assert.equal(
+      await page
+        .locator('[data-app-shell-frame="true"]')
+        .getAttribute('data-app-shell-sidebar-open'),
+      'true',
+    );
   } finally {
     await browser.close();
   }
@@ -56,7 +173,7 @@ test('native send/stop helpers parse selectors and click only visible enabled co
   );
   const helpers = source.slice(
     source.indexOf('async function waitForEnabledButton('),
-    source.indexOf('async function ensureControlSendStopEnabled('),
+    source.indexOf('export async function prepareComposerDraftMessageProbeState('),
   );
   const runtime = vm.runInNewContext(
     `${constants}\n${helpers}\n({ SEND_BUTTON_SELECTORS, STOP_BUTTON_SELECTORS, waitForEnabledButton, clickEnabledButton })`,
@@ -67,7 +184,7 @@ test('native send/stop helpers parse selectors and click only visible enabled co
     const page = await browser.newPage();
     const buttons = (prefix, disabled = '') => `
       <button id="${prefix}-send" type="submit" ${disabled}><svg><path d="M9.33467 16.6663" /></svg></button>
-      <button id="${prefix}-stop" type="button" ${disabled}><svg><path d="M4.5 5.75C4.5 5.05964" /></svg></button>`;
+      <button id="${prefix}-stop" ${disabled}><svg><path d="M4.5 5.75C4.5 5.05964" /></svg></button>`;
     await page.setContent(`
       <form style="display:none"><div contenteditable="true" role="textbox"></div>${buttons('hidden')}</form>
       <form><div contenteditable="true" role="textbox"></div>${buttons('disabled', 'disabled')}</form>

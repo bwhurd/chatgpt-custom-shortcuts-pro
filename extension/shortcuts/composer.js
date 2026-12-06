@@ -14,7 +14,12 @@
     'form[data-thread-find-composer="true"] button[data-composer-navigation-target="add-context"]',
     'form[data-chatgpt-composer] button[data-composer-navigation-target="add-context"]',
   ]);
-  const STUDY_ICON_TOKENS = Object.freeze(['#book-open-light-20', '#book-open-light-16']);
+  const STUDY_ICON_TOKENS = Object.freeze([
+    '#codex-icon-book-open-light-16',
+    '#codex-icon-book-open-light-20',
+    '#book-open-light-20',
+    '#book-open-light-16',
+  ]);
   const targets = Object.freeze({
     'prompt-textarea': {
       owner: OWNER,
@@ -88,6 +93,7 @@
       eligibleCount: 0,
       matchingRule: null,
       selected: null,
+      rules: [],
     });
 
     function resolveComposer() {
@@ -96,8 +102,14 @@
       ];
       const usable = candidates.filter(eligible);
       const active = document.activeElement;
+      const activeCandidates = candidates.filter(
+        (input) => input === active || input.contains(active),
+      );
       const activeEditor = usable.find((input) => input === active || input.contains(active));
       const activeForm = active?.closest?.('form');
+      const activeFormCandidates = activeForm
+        ? candidates.filter((input) => input.closest('form') === activeForm)
+        : [];
       const scoped = activeEditor
         ? [activeEditor]
         : usable.filter((input) => activeForm && input.closest('form') === activeForm);
@@ -108,6 +120,23 @@
           ? 'active-form'
           : 'one-visible-composer';
       const record = diagnostic('shortcutKeyActivateInput', 'prompt-textarea');
+      record.rules = [
+        {
+          id: 'active-editor',
+          candidateCount: activeCandidates.length,
+          eligibleCount: activeEditor ? 1 : 0,
+        },
+        {
+          id: 'active-form',
+          candidateCount: activeFormCandidates.length,
+          eligibleCount: scoped.length,
+        },
+        {
+          id: 'one-visible-composer',
+          candidateCount: candidates.length,
+          eligibleCount: usable.length,
+        },
+      ];
       Object.assign(record, {
         candidateCount: candidates.length,
         eligibleCount: choices.length,
@@ -125,13 +154,16 @@
       return { element, diagnostic: record };
     }
 
-    function inspect(targetId = 'prompt-textarea') {
-      const composer = resolveComposer();
+    function inspectWithComposer(targetId, composer) {
       if (targetId === 'prompt-textarea') return composer;
       const record = {
         ...diagnostic('shortcutKeyStudy', targetId),
         candidateCount: composer.diagnostic.candidateCount,
         eligibleCount: composer.diagnostic.eligibleCount,
+        rules: [
+          { id: 'selected-tool', candidateCount: 0, eligibleCount: 0 },
+          { id: 'visible-study-menu-item', candidateCount: 0, eligibleCount: 0 },
+        ],
       };
       if (targetId !== 'composer-study-action')
         return {
@@ -163,6 +195,14 @@
             status: ambiguous ? 'ambiguous' : 'ready',
             reason: ambiguous ? 'multiple-selected-study-controls' : 'study-selected',
             matchingRule: 'selected-tool',
+            rules: [
+              {
+                id: 'selected-tool',
+                candidateCount: ambiguous ? 2 : 1,
+                eligibleCount: ambiguous ? 2 : 1,
+              },
+              { id: 'visible-study-menu-item', candidateCount: 0, eligibleCount: 0 },
+            ],
             selected: ambiguous
               ? null
               : {
@@ -214,6 +254,14 @@
                   ? 'multiple-study-controls'
                   : 'study-opener-unavailable',
           matchingRule: 'visible-study-menu-item',
+          rules: [
+            { id: 'selected-tool', candidateCount: 0, eligibleCount: 0 },
+            {
+              id: 'visible-study-menu-item',
+              candidateCount: candidates.length,
+              eligibleCount: usable.length,
+            },
+          ],
           selected: element
             ? {
                 tag: element.tagName.toLowerCase(),
@@ -225,9 +273,76 @@
       };
     }
 
-    function focus() {
-      const { element: input } = resolveComposer();
-      if (!input) return false;
+    function inspect(targetId = 'prompt-textarea') {
+      return inspectWithComposer(targetId, resolveComposer());
+    }
+
+    function inspectBatch(actionIds = ['shortcutKeyActivateInput', 'shortcutKeyStudy']) {
+      const composer = resolveComposer();
+      const diagnostics = {};
+      if (actionIds.includes('shortcutKeyActivateInput'))
+        diagnostics.shortcutKeyActivateInput = composer.diagnostic;
+      if (actionIds.includes('shortcutKeyStudy'))
+        diagnostics.shortcutKeyStudy = inspectWithComposer(
+          'composer-study-action',
+          composer,
+        ).diagnostic;
+      return diagnostics;
+    }
+
+    function recordTrace(traceToken, phase, data) {
+      if (!traceToken) return;
+      try {
+        globalThis.__cgcspShortcutSeamTrace?.record?.(traceToken, phase, data);
+      } catch {}
+    }
+
+    function watchTraceOutcome(traceToken, kind, root, check, expected) {
+      if (!traceToken) return false;
+      try {
+        return (
+          globalThis.__cgcspShortcutSeamTrace?.watchOutcome?.(
+            traceToken,
+            kind,
+            root,
+            check,
+            expected,
+          ) === true
+        );
+      } catch {
+        return false;
+      }
+    }
+
+    function recordResolver(traceToken, result) {
+      const diagnostic = result?.diagnostic;
+      if (!diagnostic) return;
+      recordTrace(traceToken, 'resolver', {
+        status: diagnostic.status,
+        reason: diagnostic.reason,
+        matchingRule: diagnostic.matchingRule,
+        candidateCount: diagnostic.candidateCount,
+        eligibleCount: diagnostic.eligibleCount,
+        selected: !!result.selected,
+        menuOpen: result.opener?.getAttribute('aria-expanded') === 'true',
+      });
+    }
+
+    function focus({ traceToken } = {}) {
+      const result = resolveComposer();
+      const { element: input } = result;
+      recordTrace(traceToken, 'resolver', {
+        status: result.diagnostic.status,
+        reason: result.diagnostic.reason,
+        matchingRule: result.diagnostic.matchingRule,
+        candidateCount: result.diagnostic.candidateCount,
+        eligibleCount: result.diagnostic.eligibleCount,
+      });
+      if (!input) {
+        recordTrace(traceToken, 'outcome', { status: 'failure', reason: 'resolver-unavailable' });
+        return false;
+      }
+      recordTrace(traceToken, 'method', { method: 'focus', stage: 'composer-focus' });
       try {
         input.focus({ preventScroll: true });
       } catch {
@@ -243,35 +358,75 @@
           selection?.addRange(range);
         } catch {}
       }
-      return document.activeElement === input || input.contains(document.activeElement);
+      const focused = document.activeElement === input || input.contains(document.activeElement);
+      recordTrace(traceToken, 'postcondition', { kind: 'focus-active-editor', passed: focused });
+      return focused;
     }
 
-    async function study() {
-      if (studyInFlight) return { ok: false, status: 'busy' };
+    async function study({ traceToken } = {}) {
+      if (studyInFlight) {
+        recordTrace(traceToken, 'outcome', { status: 'failure', reason: 'action-busy' });
+        return { ok: false, status: 'busy' };
+      }
       studyInFlight = true;
       let owned = null;
       let activated = false;
       try {
         let result = inspect('composer-study-action');
-        if (!['ready', 'needs-state'].includes(result.diagnostic.status))
+        recordResolver(traceToken, result);
+        if (!['ready', 'needs-state'].includes(result.diagnostic.status)) {
+          recordTrace(traceToken, 'outcome', { status: 'failure', reason: 'resolver-unavailable' });
           return { ok: false, status: result.diagnostic.status };
+        }
         const input = result.composer;
         if (result.selected) {
+          const form = input?.closest?.('form');
+          const isSelected = () => {
+            const selected = findSelectedTool(input, STUDY_ICON_TOKENS);
+            return !!selected?.element && selected.kind !== 'ambiguous';
+          };
+          const watchStarted = watchTraceOutcome(
+            traceToken,
+            'study-cleared',
+            form,
+            isSelected,
+            false,
+          );
+          recordTrace(traceToken, 'method', { method: 'remove-tool', stage: 'study-clear' });
           await removeTool(
             STUDY_ICON_TOKENS,
             delays,
             { rejectAmbiguous: true },
             { composer: input },
           );
+          if (!watchStarted && traceToken)
+            recordTrace(traceToken, 'outcome', {
+              status: 'unobserved',
+              reason: 'observer-unavailable',
+            });
           return { ok: true, status: 'activated' };
         }
         if (!result.element) {
-          if (!isToolMenuOpen() && click(result.opener) !== true)
-            return { ok: false, status: 'activation-failed' };
+          if (!isToolMenuOpen()) {
+            recordTrace(traceToken, 'method', { method: 'click', stage: 'study-opener' });
+            const opened = click(result.opener) === true;
+            recordTrace(traceToken, 'method-result', { method: 'click', returned: opened });
+            if (!opened) {
+              recordTrace(traceToken, 'outcome', {
+                status: 'failure',
+                reason: 'activation-failed',
+              });
+              return { ok: false, status: 'activation-failed' };
+            }
+          }
           focus();
           const previousHtml = input.innerHTML;
           const previousText = input.innerText;
-          document.execCommand('insertText', false, previousText.trim() ? ' study' : 'study');
+          const needsSpace = previousText.trim().length > 0 && !/\s$/.test(previousText);
+          const queryText = previousText.trimEnd().endsWith('@')
+            ? 'study'
+            : `${needsSpace ? ' ' : ''}@study`;
+          document.execCommand('insertText', false, queryText);
           if (input.innerText === previousText) return { ok: false, status: 'query-not-inserted' };
           owned = { input, previousHtml, insertedHtml: input.innerHTML };
           result = await waitFor(
@@ -284,15 +439,44 @@
             },
             { timeout: Math.min(delays.waitActionItem, 300) },
           );
-          if (!result) return { ok: false, status: 'timeout' };
+          if (!result) {
+            recordTrace(traceToken, 'outcome', {
+              status: 'failure',
+              reason: 'resolver-unavailable',
+            });
+            return { ok: false, status: 'timeout' };
+          }
         }
         await sleep(delays.beforeFinalClick);
         result = inspect('composer-study-action');
-        if (result.diagnostic.status !== 'ready' || result.composer !== input || result.selected)
+        recordResolver(traceToken, result);
+        if (result.diagnostic.status !== 'ready' || result.composer !== input || result.selected) {
+          recordTrace(traceToken, 'outcome', { status: 'failure', reason: 'resolver-unavailable' });
           return { ok: false, status: result.diagnostic.status };
+        }
+        const form = input?.closest?.('form');
+        const isSelected = () => {
+          const selected = findSelectedTool(input, STUDY_ICON_TOKENS);
+          return !!selected?.element && selected.kind !== 'ambiguous';
+        };
+        const watchStarted = watchTraceOutcome(
+          traceToken,
+          'study-selected',
+          form,
+          isSelected,
+          true,
+        );
+        recordTrace(traceToken, 'method', { method: 'click', stage: 'study-target' });
         activated = click(result.element) === true;
+        recordTrace(traceToken, 'method-result', { method: 'click', returned: activated });
+        if (!watchStarted && traceToken)
+          recordTrace(traceToken, 'outcome', {
+            status: 'unobserved',
+            reason: 'observer-unavailable',
+          });
         return { ok: activated, status: activated ? 'activated' : 'activation-failed' };
       } catch {
+        recordTrace(traceToken, 'outcome', { status: 'failure', reason: 'activation-failed' });
         return { ok: false, status: 'activation-failed' };
       } finally {
         if (
@@ -308,7 +492,7 @@
         studyInFlight = false;
       }
     }
-    return Object.freeze({ inspect, focus, study });
+    return Object.freeze({ inspect, inspectBatch, focus, study });
   }
   return { OWNER, INPUT_SELECTORS, OPENER_SELECTORS, STUDY_ICON_TOKENS, targets, create };
 });

@@ -209,6 +209,12 @@
   "tt_slim_opacity_slider": {
     "message": "Робить вузьку панель напівпрозорою. Наведіть курсор, щоб показати."
   },
+  "label_mini_sidebar_usage_percentages": {
+    "message": "Показувати відсоток використання"
+  },
+  "tt_mini_sidebar_usage_percentages": {
+    "message": "Показує залишок на 5-годинний і тижневий періоди над кнопкою використання в мінібічній панелі."
+  },
   "label_temp_chat": {
     "message": "Тимчасовий чат"
   },
@@ -382,12 +388,6 @@
   },
   "tt_use_Alt_for_picker": {
     "message": "Використовуйте Alt+{{shortcut}}, щоб перемикати моделі. ——————————————————— Клацніть перше поле, потім натисніть Tab, щоб перегортати й побачити назви моделей. ——————————————————— Натисніть будь-яку клавішу, щоб задати гарячу клавішу; Backspace — очистити, Tab — пропустити."
-  },
-  "label_RegenerateAskToChangeResponse": {
-    "message": "Запросити зміни"
-  },
-  "tt_RegenerateAskToChangeResponse": {
-    "message": "Напишіть, як хочете змінити чи покращити попередню відповідь."
   },
   "label_ReadAloud": {
     "message": "Озвучити"

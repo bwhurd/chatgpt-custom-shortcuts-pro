@@ -21,6 +21,115 @@ export function readInstalledTargets(actionIds, expectedSources) {
   });
 }
 
+export function readInstalledTargetBatch(actionIds, expectedSources) {
+  const namespace = globalThis.CSPShortcuts;
+  const unavailable = (actionId, reason) => ({
+    actionId,
+    implementation: 'shared-resolver',
+    status: 'unavailable',
+    reason,
+  });
+  if (
+    !Array.isArray(actionIds) ||
+    actionIds.length > 64 ||
+    actionIds.some((actionId) => typeof actionId !== 'string')
+  )
+    return [];
+  for (const actionId of actionIds) {
+    const moduleKey =
+      actionId === 'shortcutKeySearchConversationHistory'
+        ? 'search'
+        : ['shortcutKeyActivateInput', 'shortcutKeyStudy'].includes(actionId)
+          ? 'composer'
+          : null;
+    if (moduleKey && namespace?.[moduleKey]?.sourceSignature !== expectedSources[moduleKey])
+      return actionIds.map((id) => unavailable(id, 'extension-module-missing-or-stale'));
+  }
+  if (typeof namespace?.inspectMany !== 'function')
+    return actionIds.map((actionId) =>
+      unavailable(actionId, 'batch-inspection-facade-unavailable'),
+    );
+  let rows;
+  try {
+    rows = namespace.inspectMany(actionIds);
+  } catch {
+    return actionIds.map((actionId) => unavailable(actionId, 'inspection-evaluation-failed'));
+  }
+  if (!Array.isArray(rows) || rows.length !== actionIds.length)
+    return actionIds.map((actionId) => unavailable(actionId, 'inspection-result-invalid'));
+  const visible = (element) => {
+    if (!element?.isConnected || element.hidden || element.getAttribute('aria-hidden') === 'true')
+      return false;
+    try {
+      const rectangle = element.getBoundingClientRect();
+      const style = globalThis.getComputedStyle(element);
+      return (
+        rectangle.width > 0 &&
+        rectangle.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden'
+      );
+    } catch {
+      return false;
+    }
+  };
+  const stateIdFor = (actionId, row, studyMenuOpen = false) => {
+    if (actionId === 'shortcutKeySearchConversationHistory') {
+      const expanded = visible(globalThis.document?.querySelector('#sidebar-header'));
+      const collapsed =
+        visible(globalThis.document?.querySelector('#stage-sidebar-tiny-bar')) ||
+        visible(globalThis.document?.querySelector('#stage-popover-sidebar'));
+      if (expanded && !collapsed) return 'sidebar-expanded';
+      if (collapsed && !expanded) return 'sidebar-collapsed';
+      const navigations = [
+        ...(globalThis.document?.querySelectorAll?.('nav[role="navigation"]') || []),
+      ].filter(visible);
+      if (navigations.length === 1) {
+        const controls = [
+          ...(navigations[0].querySelectorAll?.('a, button, [role="button"]') || []),
+        ].filter(visible);
+        return controls.length ? 'sidebar-expanded' : 'sidebar-collapsed';
+      }
+      return 'sidebar-state-unknown';
+    }
+    if (actionId === 'shortcutKeyActivateInput')
+      return row.status === 'ready' ? 'composer-present' : 'composer-state-unknown';
+    if (row.status === 'ready' && row.matchingRule === 'selected-tool') return 'study-selected';
+    if (studyMenuOpen || row.studyMenuOpen === true) return 'study-menu-open';
+    if (row.status === 'ready' && row.matchingRule === 'visible-study-menu-item')
+      return 'study-menu-open';
+    return 'study-state-unknown';
+  };
+  const studyMenuIsOpen = () => {
+    const selectors = namespace?.composer?.OPENER_SELECTORS;
+    if (!Array.isArray(selectors) || !globalThis.document?.querySelectorAll) return false;
+    const openers = [
+      ...new Set(selectors.flatMap((selector) => [...document.querySelectorAll(selector)])),
+    ].filter(
+      (element) =>
+        visible(element) && !element.disabled && element.getAttribute('aria-disabled') !== 'true',
+    );
+    return openers.length === 1 && openers[0].getAttribute('aria-expanded') === 'true';
+  };
+  return rows.map((row, index) => {
+    if (
+      !row ||
+      typeof row !== 'object' ||
+      Array.isArray(row) ||
+      row.actionId !== actionIds[index] ||
+      typeof row.status !== 'string' ||
+      typeof row.reason !== 'string'
+    )
+      return unavailable(actionIds[index], 'inspection-result-invalid');
+    const menuOpen = actionIds[index] === 'shortcutKeyStudy' && studyMenuIsOpen();
+    const normalizedRow =
+      menuOpen && row.status === 'needs-state'
+        ? { ...row, status: 'missing', reason: 'study-item-missing-in-open-menu' }
+        : row;
+    return { ...normalizedRow, stateId: stateIdFor(actionIds[index], normalizedRow, menuOpen) };
+  });
+}
+
 export function inspectionExitCode(rows) {
   if (rows.some((row) => row.status === 'missing' || row.status === 'ambiguous')) return 1;
   return rows.length && rows.every((row) => row.status === 'ready') ? 0 : 2;

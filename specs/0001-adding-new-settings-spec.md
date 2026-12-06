@@ -342,6 +342,16 @@ If the setting is meant to disable a feature:
 - Only rendered overlays with visible ancestors suppress the controls. Attribute-only overlay closure restores them through the existing observer, without polling. Disabling or replacing the rail restores each control's original inline opacity, transition and pointer events.
 - Regression owners: `tests/fade-slim-sidebar-host-fixture.mjs`, `tests/fade-slim-sidebar-visibility-fixture.mjs`, and the numeric-string preference case in the existing popup shortcut spec.
 
+### Mini-sidebar usage percentages runtime contract
+
+- `showMiniSidebarUsagePercentagesEnabled` is a `chrome.storage.sync` boolean with a `false` default. The popup switch is under UI Tweaks. The content script activates only for exact boolean `true`; missing or malformed values leave it off.
+- The readout is anchored to the unique Usage menu button inside `#app-shell-sidebar nav[data-app-navigation-rail]`. Pair the native track/fill arcs by their path data, sort by native path length, and compute remaining percentage as rounded `100 - stroke-dashoffset`. The short arc is the five-hour window and the longer arc is weekly.
+- If the rail, button, arc pair, normalization, or path lengths are missing, ambiguous, or unsupported, hide the add-on and leave ChatGPT's native button and menu untouched. The native Usage menu remains the accessible source for window names; do not infer meter identity from localized text.
+- When enabled, add one owned, `aria-hidden`, pointer-transparent, non-tabbable label above the native button. Keep each percentage in 10.8 px tabular numerals and append `5h` to the five-hour value and `wk` to the weekly value after one space, with the suffix at 75% of the percentage font size (8.1 px). Stack five-hour then weekly on 13 px lines with a 6 px row gap. Align both row left edges while keeping the first row centered over the native button; cap the readout at the mini rail's available width. Use `var(--color-text-tertiary)` for automatic theme colors and keep its bottom edge 14 px above the native button.
+- Observe only the rail boundary, rail subtree, menu-button/SVG contract attributes, and the small ancestor chain needed for positioning and visibility. Coalesce changes into one animation-frame reconciliation. Do not poll on an interval or scan the conversation/composer tree. Use only short bounded discovery retries while the sidebar shell is absent; stop them when the shell appears or the feature is disabled.
+- Disabling removes the label, observer, page listeners, and pending DOM work. Percentages are ephemeral page text and are never stored or exported.
+- `npm run test:mini-sidebar-usage` covers default/type gates, arc parsing and ordering, unsupported shapes, rounding, `5h`/`wk` labels and suffix sizing, worst-case line fit within the mini rail, theme and scaled layout, mutation coalescing, replacements, and teardown. It runs as part of `npm run checks`.
+
 ### Library Hide Pasted Files runtime contract
 
 - `hidePastedLibraryFilesEnabled` is a `chrome.storage.sync` boolean shared by the popup and the Library content script; its default is `false`.

@@ -215,6 +215,12 @@
   "tt_slim_opacity_slider": {
     "message": "Fade the slim sidebar. Hover mouse to reveal."
   },
+  "label_mini_sidebar_usage_percentages": {
+    "message": "Show Usage Percentages"
+  },
+  "tt_mini_sidebar_usage_percentages": {
+    "message": "Show 5-hour and weekly usage remaining above the mini sidebar's Usage button."
+  },
   "label_temp_chat": {
     "message": "Temporary Chat"
   },
@@ -382,12 +388,6 @@
   },
   "tt_use_Alt_for_picker": {
     "message": "Use Alt+{{shortcut}} to switch models. ——————————————————— Click the first slot, then press Tab to cycle through and reveal model names. ——————————————————— Press any key to set a shortcut, Backspace to clear, Tab to skip."
-  },
-  "label_RegenerateAskToChangeResponse": {
-    "message": "Ask to Change Response"
-  },
-  "tt_RegenerateAskToChangeResponse": {
-    "message": "Type how you want the previous response changed or improved."
   },
   "label_ReadAloud": {
     "message": "Read Aloud"

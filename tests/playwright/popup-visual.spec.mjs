@@ -15,6 +15,7 @@ const initialViewport = {
 };
 const productionViewport = { width: 784, height: 580 };
 const toggleKey = 'hidePastedLibraryFilesEnabled';
+const usagePercentagesToggleKey = 'showMiniSidebarUsagePercentagesEnabled';
 
 async function readSetting(page) {
   return page.evaluate(async (key) => (await chrome.storage.sync.get(key))[key], toggleKey);
@@ -188,6 +189,81 @@ popupTest(
     const reopened = await extension.open();
     await expect(reopened.locator(`#${toggleKey}`)).toBeChecked({ checked: changed });
     expect(await readSetting(reopened)).toBe(changed);
+  },
+);
+
+popupTest(
+  'mini sidebar usage percentages default off and retain the preference across popup restarts',
+  async ({ extension }) => {
+    const page = await extension.open();
+    const toggle = page.locator(`#${usagePercentagesToggleKey}`);
+    const row = page.locator('.shortcut-item').filter({ has: toggle });
+    const label = row.locator('[data-i18n="label_mini_sidebar_usage_percentages"]');
+    const tooltip = row.locator('.info-icon-tooltip');
+
+    expect(
+      await page.evaluate((key) => globalThis.OPTIONS_DEFAULTS[key], usagePercentagesToggleKey),
+    ).toBe(false);
+    await expect(toggle).toHaveAttribute('data-listener-attached', 'true');
+    await expect(toggle).not.toBeChecked();
+    await expect(label).toHaveText('Show Usage Percentages');
+    await expect(tooltip).toHaveAttribute('data-tooltip', /.+/);
+    await expect(tooltip).not.toHaveAttribute('data-tooltip', /__MSG_/);
+    expect(
+      await row.evaluate((element) =>
+        element.previousElementSibling
+          ?.querySelector('[data-i18n="label_fade_slim_sidebar"]')
+          ?.getAttribute('data-i18n'),
+      ),
+    ).toBe('label_fade_slim_sidebar');
+
+    await toggle.locator('..').click();
+    await expect(toggle).toBeChecked();
+    await expect
+      .poll(async () =>
+        page.evaluate(
+          async (key) => (await chrome.storage.sync.get(key))[key],
+          usagePercentagesToggleKey,
+        ),
+      )
+      .toBe(true);
+
+    await page.close();
+    const reopened = await extension.open();
+    await expect(reopened.locator(`#${usagePercentagesToggleKey}`)).toBeChecked();
+
+    await reopened.locator(`#${usagePercentagesToggleKey}`).locator('..').click();
+    await expect(reopened.locator(`#${usagePercentagesToggleKey}`)).not.toBeChecked();
+    await expect
+      .poll(async () =>
+        reopened.evaluate(
+          async (key) => (await chrome.storage.sync.get(key))[key],
+          usagePercentagesToggleKey,
+        ),
+      )
+      .toBe(false);
+    await reopened.close();
+
+    const disabledProfile = await extension.open();
+    await expect(disabledProfile.locator(`#${usagePercentagesToggleKey}`)).not.toBeChecked();
+    await disabledProfile.close();
+
+    const previousVersionProfile = await extension.open();
+    await previousVersionProfile.evaluate(async (key) => {
+      await chrome.storage.sync.set({ fadeSlimSidebarEnabled: true });
+      await chrome.storage.sync.remove(key);
+    }, usagePercentagesToggleKey);
+    await previousVersionProfile.close();
+
+    const legacyProfile = await extension.open();
+    await expect(legacyProfile.locator(`#${usagePercentagesToggleKey}`)).not.toBeChecked();
+    await expect(legacyProfile.locator('#fadeSlimSidebarEnabled')).toBeChecked();
+    expect(
+      await legacyProfile.evaluate(
+        async (key) => (await chrome.storage.sync.get(key))[key],
+        usagePercentagesToggleKey,
+      ),
+    ).toBe(false);
   },
 );
 

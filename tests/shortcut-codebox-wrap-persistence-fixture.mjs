@@ -212,9 +212,31 @@ const runSwitchFixture = async ({
   let currentUrl = ownedConversationUrl;
   const navigations = [];
   const phases = [];
+  let newChatClicks = 0;
   const checkpoint = { currentCase: {} };
   const page = {
     url: () => currentUrl,
+    locator: (selector) => {
+      assert.equal(selector, 'button[data-initial-home-action="new-chat"]');
+      return {
+        count: async () => 1,
+        nth: (index) => {
+          assert.equal(index, 0);
+          return {
+            isVisible: async () => true,
+            click: async () => {
+              newChatClicks += 1;
+              navigations.push(rootUrl);
+              currentUrl = rootUrl;
+            },
+          };
+        },
+      };
+    },
+    waitForFunction: async (_predicate, _argument, options) => {
+      assert.equal(currentUrl, rootUrl);
+      assert.equal(options.timeout, 15000);
+    },
     goto: async (url) => {
       navigations.push(url);
       currentUrl = url;
@@ -236,11 +258,20 @@ const runSwitchFixture = async ({
         ? { url: rootUrl, hasComposer: true, messageCount: 0, composerHasText: false, ...blank }
         : switchSnapshot(returned),
   });
-  return { promise, navigations, phases, checkpoint };
+  return {
+    promise,
+    navigations,
+    phases,
+    checkpoint,
+    get newChatClicks() {
+      return newChatClicks;
+    },
+  };
 };
 
 const successfulSwitch = await runSwitchFixture();
 assert.equal((await successfulSwitch.promise).status, 'pass');
+assert.equal(successfulSwitch.newChatClicks, 1);
 assert.deepEqual(successfulSwitch.navigations, [rootUrl, ownedConversationUrl]);
 assert.deepEqual(successfulSwitch.phases, [
   'codebox-persistence-switch-blank-pending',

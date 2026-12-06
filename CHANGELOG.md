@@ -6,6 +6,14 @@ If you don’t want to wait, go to the [CGCSP Git repo](https://github.com/bwhur
 
 ---
 
+#### 12.06.2026
+- Fixed: Temporary Chat recognizes ChatGPT's current Incognito control.
+- Fixed: Dictation shortcuts recognize ChatGPT's current recording, cancel, stop, and transcribe controls.
+
+#### 12.05.2026
+- Added: optional mini sidebar usage readout with left-aligned 5-hour and weekly percentages (`5h` / `wk`) above the Usage button.
+- Removed: Ask to Change Response shortcut, which targets a contextual retry input no longer exposed by ChatGPT.
+
 #### 11.03.2026
 - Fixed: Model list refresh recognizes ChatGPT's current model button and Work speed control.
 - Fixed: Partial model refreshes retain the starting mode's last valid catalog and report scan or restoration errors.

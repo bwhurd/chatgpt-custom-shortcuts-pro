@@ -50,6 +50,7 @@ const includeItems = [
   'background.js',
   'content.js',
   'content-gated-ui-features.js',
+  'mini-sidebar-usage.js',
   'composer-layout.css',
   'composer-layout-bootstrap.js',
   'popup.js',

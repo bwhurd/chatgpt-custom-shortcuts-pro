@@ -427,7 +427,9 @@ function getTurnElements(documentObj) {
 }
 
 function hasWebCitation(turn) {
-  return !!turn?.querySelector?.('[data-testid="webpage-citation-pill"]');
+  return !!turn?.querySelector?.(
+    '[data-testid="webpage-citation-pill"], a[href^="https://help.openai.com/"]',
+  );
 }
 
 function isAssistantTurn(turn) {

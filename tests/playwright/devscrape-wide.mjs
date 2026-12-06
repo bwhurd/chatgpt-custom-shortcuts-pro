@@ -6,6 +6,7 @@ import process from 'node:process';
 import { createInterface } from 'node:readline/promises';
 
 import { chromium } from 'playwright';
+import { closeCdpBrowser } from './lib/cdp-browser-lifecycle.mjs';
 import {
   buildCheckReport,
   buildCurrentShortcutInventory,
@@ -175,6 +176,8 @@ Options:
   --audit-owned-fixture-from-run NAME
                            Reuse a recovered audit-owned conversation from a prior run for captures
   --fixed-contract-id ID   Limit a fixed-contract rerun to one contract.
+  --defer-shortcut-action-id ID
+                           Capture the target but skip activation; requires an activation-enabled probe run.
   --model-profile NAME     Limit a model rerun to legacy or latest.
   --model-slot N           Limit a model rerun to one zero-based slot.
   --model-action-id ID     Limit a model rerun to one action id.
@@ -289,7 +292,7 @@ async function launchSetupLogin() {
         }
         await pauseForExtensionSetupIfNeeded(context, existing.endpoint);
       } finally {
-        await browser.close().catch(() => {});
+        await closeCdpBrowser(browser).catch(() => {});
       }
     }
     return;
@@ -321,7 +324,7 @@ async function launchSetupLogin() {
       }
       await pauseForExtensionSetupIfNeeded(context, preferredEndpoint);
     } finally {
-      await browser.close().catch(() => {});
+      await closeCdpBrowser(browser).catch(() => {});
     }
   }
 }
@@ -454,7 +457,7 @@ async function connectToAttachedBrowser({
   const browser = await chromium.connectOverCDP(cdpEndpoint);
   const context = browser.contexts()[0];
   if (!context) {
-    await browser.close();
+    await closeCdpBrowser(browser, { keepBrowserOpen: !launched?.child?.pid }).catch(() => {});
     throw new Error('No browser context was available over CDP');
   }
   if (pauseForExtensionSetup) {
@@ -471,10 +474,16 @@ async function scrapeWide({
   phase = 'all',
   onlyActionIds = [],
   fixedContractIds = [],
+  deferredActivationActionIds = getArgValues('--defer-shortcut-action-id'),
   fixtureOwnership = null,
 } = {}) {
   if (probeShortcuts && prepareCaptureOnly) {
     throw new Error('--prepare-capture-only cannot be combined with --probe-shortcuts.');
+  }
+  if (deferredActivationActionIds.length && (!probeShortcuts || prepareCaptureOnly)) {
+    throw new Error(
+      '--defer-shortcut-action-id requires --probe-shortcuts and cannot be combined with --prepare-capture-only.',
+    );
   }
   const captureOnlyActionIds = prepareCaptureOnly
     ? getProbeOnlyCaptureActionIds(getArgValues('--shortcut-action-id'))
@@ -580,6 +589,7 @@ async function scrapeWide({
           phase,
           onlyActionIds: prepareCaptureOnly ? captureOnlyActionIds : onlyActionIds,
           fixedContractIds: prepareCaptureOnly ? [] : fixedContractIds,
+          deferredActivationActionIds,
           collectTargetArtifacts: true,
           prepareCaptureOnly,
           includeFixedContracts: !prepareCaptureOnly,
@@ -662,7 +672,7 @@ async function scrapeWide({
     return { ...writeResult, liveProbeReport };
   } finally {
     await page.close().catch(() => {});
-    await browser.close().catch(() => {});
+    await closeCdpBrowser(browser, { keepBrowserOpen: !launched?.child?.pid }).catch(() => {});
     if (launched?.child?.pid) {
       try {
         launched.child.kill();
@@ -708,6 +718,9 @@ async function validateWide() {
     autoLaunch: shouldAutoLaunchChrome(),
     probeShortcuts: shouldProbeShortcuts(),
     prepareCaptureOnly: shouldPrepareCaptureOnly(),
+    onlyActionIds: getArgValues('--shortcut-action-id'),
+    fixedContractIds: getArgValues('--fixed-contract-id'),
+    deferredActivationActionIds: getArgValues('--defer-shortcut-action-id'),
   });
   const { reportFiles } = await checkWideForFolder(
     writeResult.folderName,
@@ -837,7 +850,7 @@ async function auditShortcuts() {
       process.exitCode = inspectionExitCode(targetInspection.rows);
       return result;
     } finally {
-      await browser.close();
+      await closeCdpBrowser(browser);
     }
   }
   if (hasFlag('--provision-fixtures') && !hasFlag('--fast')) {
@@ -993,6 +1006,7 @@ async function probeShortcutsOnly() {
       extensionProfileDir: getProfileDir(),
       includeFixedContracts: false,
       onlyActionIds,
+      deferredActivationActionIds: getArgValues('--defer-shortcut-action-id'),
     });
     console.log(
       `Live shortcut probes: ${liveProbeReport.summary.passed} passed, ${liveProbeReport.summary.failed} failed, ${liveProbeReport.summary.skipped} skipped, ${liveProbeReport.summary.environmentFailed} environment-failed.`,
@@ -1016,7 +1030,7 @@ async function probeShortcutsOnly() {
     return liveProbeReport;
   } finally {
     await page.close().catch(() => {});
-    await browser.close().catch(() => {});
+    await closeCdpBrowser(browser, { keepBrowserOpen: !launched?.child?.pid }).catch(() => {});
     if (launched?.child?.pid) {
       try {
         launched.child.kill();
@@ -1073,7 +1087,7 @@ async function auditSelectors() {
     if (report.sourceErrors.length || report.summary.invalid) process.exitCode = 1;
   } finally {
     if (page) await page.close().catch(() => {});
-    await browser.close().catch(() => {});
+    await closeCdpBrowser(browser, { keepBrowserOpen: !launched?.child?.pid }).catch(() => {});
     if (launched?.child?.pid) {
       try {
         launched.child.kill();
@@ -1091,6 +1105,18 @@ async function main() {
 
   if (shouldPrepareCaptureOnly() && !['scrape-wide', 'validate-wide'].includes(action)) {
     throw new Error('--prepare-capture-only is supported with scrape-wide or validate-wide.');
+  }
+  const deferredActivationActionIds = getArgValues('--defer-shortcut-action-id');
+  if (
+    deferredActivationActionIds.length &&
+    !(action === 'probe-shortcuts' || (action === 'validate-wide' && shouldProbeShortcuts()))
+  ) {
+    throw new Error(
+      '--defer-shortcut-action-id requires an activation-enabled probe-shortcuts or validate-wide run.',
+    );
+  }
+  if (deferredActivationActionIds.length && shouldPrepareCaptureOnly()) {
+    throw new Error('--defer-shortcut-action-id cannot be combined with --prepare-capture-only.');
   }
 
   if (action === 'setup-login') {
@@ -1131,7 +1157,20 @@ async function main() {
   throw new Error(`Unknown action "${action}"`);
 }
 
-main().catch((error) => {
-  console.error(`[DevScrapeWide Playwright] ${error?.message || error}`);
-  process.exitCode = 1;
-});
+async function flushProcessOutput() {
+  await Promise.all(
+    [process.stdout, process.stderr].map(
+      (stream) => new Promise((resolve) => stream.write('', resolve)),
+    ),
+  );
+}
+
+main()
+  .catch((error) => {
+    console.error(`[DevScrapeWide Playwright] ${error?.message || error}`);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await flushProcessOutput().catch(() => {});
+    process.exit(process.exitCode || 0);
+  });

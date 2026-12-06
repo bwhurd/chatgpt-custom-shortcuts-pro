@@ -37,7 +37,6 @@
     shortcutKeyAddPhotosFiles: '',
     shortcutKeyCopyAllCodeBlocks: ']',
     shortcutKeyRegenerateTryAgain: 'r',
-    shortcutKeyRegenerateAskToChangeResponse: '',
     shortcutKeyMoreDotsReadAloud: '',
     shortcutKeyMoreDotsBranchInNewChat: '',
     shortcutKeyThinkingLight: '',
@@ -111,7 +110,6 @@
     model_picker: ['shortcutKeyToggleModelSelector', ...MODEL_SLOT_ACTION_IDS],
     regenerate: [
       'shortcutKeyRegenerateTryAgain',
-      'shortcutKeyRegenerateAskToChangeResponse',
       'shortcutKeyMoreDotsReadAloud',
       'shortcutKeyMoreDotsBranchInNewChat',
     ],

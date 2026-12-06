@@ -209,6 +209,12 @@
   "tt_slim_opacity_slider": {
     "message": "スリムサイドバーを薄くします。マウスを載せると表示。"
   },
+  "label_mini_sidebar_usage_percentages": {
+    "message": "使用率を表示"
+  },
+  "tt_mini_sidebar_usage_percentages": {
+    "message": "ミニサイドバーの「使用状況」ボタンの上に、5時間および週間の残り使用率を表示します。"
+  },
   "label_temp_chat": {
     "message": "一時チャット"
   },
@@ -382,12 +388,6 @@
   },
   "tt_use_Alt_for_picker": {
     "message": "Alt+{{shortcut}}でモデルを切り替えます。 ——————————————————— 最初の欄をクリックし、Tabで順送りしてモデル名を表示します。 ——————————————————— 任意のキーでショートカットを設定、Backspaceでクリア、Tabでスキップ。"
-  },
-  "label_RegenerateAskToChangeResponse": {
-    "message": "変更を依頼"
-  },
-  "tt_RegenerateAskToChangeResponse": {
-    "message": "直前の回答をどう変えたい・良くしたいか入力してください。"
   },
   "label_ReadAloud": {
     "message": "読み上げ"

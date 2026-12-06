@@ -11,7 +11,7 @@ const extractBetween = (startMarker, endMarker, name) => {
 };
 
 const directClickSource = contentSource.match(
-  /const clickElementLikeUser = \(el\) => \{[\s\S]*?\n\};/,
+  /const clickElementLikeUser = \(el, \{ leavePointer = true \} = \{\}\) => \{[\s\S]*?\n\};/,
 )?.[0];
 assert.ok(directClickSource, 'The shared click-like-user helper should remain inspectable');
 

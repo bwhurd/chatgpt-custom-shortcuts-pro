@@ -354,6 +354,31 @@ test('prepare/capture-only selects registered probe states and leaves activation
   assert.match(row.reason, /activation was intentionally not dispatched/);
 });
 
+test('deferred activation requires a current action with registered target evidence', async () => {
+  const core = await coreModule;
+  const shortcuts = [
+    { actionId: 'shortcutKeyNewGptConversation' },
+    { actionId: 'shortcutKeyClickStopButton' },
+  ];
+
+  assert.deepEqual(
+    core.resolveDeferredActivationActionIds(
+      ['shortcutKeyNewGptConversation', 'shortcutKeyNewGptConversation'],
+      shortcuts,
+    ),
+    ['shortcutKeyNewGptConversation'],
+  );
+  assert.throws(
+    () => core.resolveDeferredActivationActionIds(['shortcutKeyUnknown'], shortcuts),
+    /requires a current shortcut with a registered target capture/,
+  );
+  assert.throws(
+    () =>
+      core.resolveDeferredActivationActionIds(['shortcutKeySearchConversationHistory'], shortcuts),
+    /requires a current shortcut with a registered target capture/,
+  );
+});
+
 test('capture-only failures downgrade shared artifact and checkpoint state without changing activation status', async () => {
   const core = await coreModule;
   const actionId = 'shortcutKeyClickStopButton';
@@ -1300,6 +1325,12 @@ test('Temporary Chat capture requires a unique visible sprite and prepares Chat 
       body: new FakeHTMLElement({ tagName: 'body' }),
       querySelectorAll(selector) {
         if (!currentChatModeSelected) return [];
+        if (selector === 'button:has(svg use[href$="#codex-icon-incognito-light-16"])') {
+          return buttons.filter((button) => button.symbol === '#codex-icon-incognito-light-16');
+        }
+        if (selector === 'button:has(svg use[href$="#codex-icon-incognito-light-20"])') {
+          return buttons.filter((button) => button.symbol === '#codex-icon-incognito-light-20');
+        }
         if (selector === 'button:has(svg use[href$="#chat-bubble-dashed-light-20"])') {
           return buttons.filter((button) => button.symbol === '#chat-bubble-dashed-light-20');
         }
@@ -1323,10 +1354,17 @@ test('Temporary Chat capture requires a unique visible sprite and prepares Chat 
   assert.ok(definition);
   assert.ok(target);
   assert.deepEqual(target.matchGroups, [
+    ['#codex-icon-incognito-light-16'],
+    ['#codex-icon-incognito-light-20'],
     ['#chat-bubble-dashed-light-20'],
     ['#chat-bubble-checkmark-dashed-light-20'],
   ]);
-  for (const symbol of ['#chat-bubble-dashed-light-20', '#chat-bubble-checkmark-dashed-light-20']) {
+  for (const symbol of [
+    '#codex-icon-incognito-light-16',
+    '#codex-icon-incognito-light-20',
+    '#chat-bubble-dashed-light-20',
+    '#chat-bubble-checkmark-dashed-light-20',
+  ]) {
     const visibleButton = makeButton(symbol);
     const fixture = await capture([
       visibleButton,
@@ -1344,13 +1382,13 @@ test('Temporary Chat capture requires a unique visible sprite and prepares Chat 
   }
 
   const ambiguous = await capture([
-    makeButton('#chat-bubble-dashed-light-20'),
+    makeButton('#codex-icon-incognito-light-20'),
     makeButton('#chat-bubble-checkmark-dashed-light-20'),
   ]);
   assert.equal(ambiguous.result.status, 'failed');
   assert.match(ambiguous.result.error, /No matching temporary-chat-button/);
 
-  const needsChatMode = await capture([makeButton('#chat-bubble-dashed-light-20')], {
+  const needsChatMode = await capture([makeButton('#codex-icon-incognito-light-20')], {
     chatModeSelected: false,
   });
   assert.equal(needsChatMode.result.status, 'captured');
@@ -1455,6 +1493,10 @@ test('new probe captures stay scoped to observed controls and satisfy normalized
     attributes: { 'data-list-navigation-item': 'true' },
     tagName: 'button',
     parentElement: studyMenu,
+    closestResults: {
+      '[data-composer-overlay-floating-ui]': null,
+      '[role="menu"]': studyMenu,
+    },
     queryAllResults: { svg: [studySvg] },
   });
   const openPlusButton = new FakeHTMLElement({
@@ -1583,15 +1625,26 @@ test('new probe captures stay scoped to observed controls and satisfy normalized
   assert.doesNotMatch(activeDictation.capture.rawHtml, /PRIVATE DRAFT|PRIVATE TRANSCRIPT/);
   captures.push(activeDictation.capture);
 
+  const currentActiveDictation = await makeDictationCapture('probe-active-dictation-controls', [
+    { path: 'M9.33467 16.6663', label: 'transcribe' },
+    { path: 'M4.5 5.75C4.5 5.05964', label: 'stop' },
+    { symbol: '#codex-icon-xmark-lg-light-20', label: 'cancel' },
+  ]);
+  assert.equal(currentActiveDictation.capture.status, 'captured');
+  assert.match(currentActiveDictation.capture.rawHtml, /M9\.33467 16\.6663/);
+  assert.match(currentActiveDictation.capture.rawHtml, /M4\.5 5\.75C4\.5 5\.05964/);
+  assert.match(currentActiveDictation.capture.rawHtml, /#codex-icon-xmark-lg-light-20/);
+  captures.push(currentActiveDictation.capture);
+
   const dictateStart = await makeDictationCapture('probe-blank-chat-dictate-start', [
-    { symbol: '#microphone-light-20', label: 'start' },
+    { symbol: '#codex-icon-microphone-light-20', label: 'start' },
   ]);
   assert.equal(dictateStart.capture.status, 'captured');
   assert.match(
     dictateStart.capture.rawHtml,
     /<form data-chatgpt-composer data-thread-find-composer="true"><button>/,
   );
-  assert.match(dictateStart.capture.rawHtml, /#microphone-light-20/);
+  assert.match(dictateStart.capture.rawHtml, /#codex-icon-microphone-light-20/);
   assert.doesNotMatch(dictateStart.capture.rawHtml, /PRIVATE DRAFT|PRIVATE TRANSCRIPT/);
   captures.push(dictateStart.capture);
 

@@ -276,6 +276,22 @@ test('Study focus-only typing skips newline clearing after the plus menu opens',
   assert.equal(page.sendCount, 0);
 });
 
+test('the @study query is owned and can be cleared without sending', async () => {
+  const { clearOwnedComposerDraft, setComposerText } = await coreModule;
+  const page = makeEditablePage({
+    url: `https://chatgpt.com/c/${OWNED_CONVERSATION_ID}`,
+    value: '',
+  });
+
+  await setComposerText(page, '@study', ownedOptions({ focusOnly: true }));
+
+  assert.equal(page.currentText(), '@study');
+  const cleanup = await clearOwnedComposerDraft(page, '@study', ownedOptions());
+  assert.equal(cleanup.status, 'clean');
+  assert.equal(page.currentText(), '');
+  assert.equal(page.sendCount, 0);
+});
+
 test('pre-menu structural cleanup clears only newline-only empty editor structure', async () => {
   const { prepareStructurallyBlankComposerForMenu } = await coreModule;
   const page = makeEditablePage({

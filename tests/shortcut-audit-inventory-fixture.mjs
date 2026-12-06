@@ -374,19 +374,31 @@ const sidebarToggleAction = shortcutActionMetadata.SHORTCUT_ACTIONS.find(
 const sidebarToggleTarget = shortcutActionMetadata.TARGET_DESCRIPTORS.find(
   (target) => target.targetId === 'native-sidebar-toggle-control',
 );
+const sidebarHomePeekTarget = shortcutActionMetadata.TARGET_DESCRIPTORS.find(
+  (target) => target.targetId === 'native-sidebar-home-peek-control',
+);
 const sidebarToggleInventoryTarget = inventory.targets.find(
   (target) => target.targetId === 'native-sidebar-toggle-control',
+);
+const sidebarHomePeekInventoryTarget = inventory.targets.find(
+  (target) => target.targetId === 'native-sidebar-home-peek-control',
 );
 const expectedSidebarUiStateCoverage = [
   'sidebar-expanded-body',
   'sidebar-collapsed-body',
   'narrow-header-sidebar-popover-control',
 ];
-assert.deepEqual(sidebarToggleAction?.targetRefs, ['native-sidebar-toggle-control']);
+assert.deepEqual(sidebarToggleAction?.targetRefs, [
+  'native-sidebar-toggle-control',
+  'native-sidebar-home-peek-control',
+]);
 assert.deepEqual(sidebarToggleAction?.uiStateRefs, expectedSidebarUiStateCoverage);
 assert.deepEqual(sidebarToggleTarget?.uiStateRefs, expectedSidebarUiStateCoverage);
 assert.deepEqual(sidebarToggleInventoryTarget?.expectedUiStateRefs, expectedSidebarUiStateCoverage);
 assert.deepEqual(sidebarToggleInventoryTarget?.usedByActionIds, ['shortcutKeyToggleSidebar']);
+assert.deepEqual(sidebarHomePeekTarget?.uiStateRefs, ['sidebar-collapsed-body']);
+assert.deepEqual(sidebarHomePeekInventoryTarget?.expectedUiStateRefs, ['sidebar-collapsed-body']);
+assert.deepEqual(sidebarHomePeekInventoryTarget?.usedByActionIds, ['shortcutKeyToggleSidebar']);
 assert.deepEqual(sidebarToggleInventoryTarget?.expectedFiles, [
   '1a_SideBarCollapsed_body.txt',
   '1b_SidebarExpaneded_body.txt',
@@ -456,8 +468,8 @@ const searchConversationTarget = shortcutActionMetadata.TARGET_DESCRIPTORS.find(
   (target) => target.targetId === 'search-conversation-button',
 );
 assert.ok(
-  searchConversationTarget?.matchGroups[0]?.includes('#magnifying-glass-lg-light-16'),
-  'Search Conversations should prefer the observed language-independent named Search sprite',
+  searchConversationTarget?.matchGroups[0]?.includes('#codex-icon-magnifying-glass-lg-light-16'),
+  'Search Conversations should prefer the current app-shell Codex Search sprite',
 );
 const searchConversationAction = shortcutActionMetadata.SHORTCUT_ACTIONS.find(
   (action) => action.actionId === 'shortcutKeySearchConversationHistory',

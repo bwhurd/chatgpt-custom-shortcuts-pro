@@ -209,6 +209,12 @@
   "tt_slim_opacity_slider": {
     "message": "Atenúa la barra lateral fina. Pasa el cursor para mostrarla."
   },
+  "label_mini_sidebar_usage_percentages": {
+    "message": "Mostrar porcentajes de uso"
+  },
+  "tt_mini_sidebar_usage_percentages": {
+    "message": "Muestra el uso restante del periodo de 5 horas y del periodo semanal sobre el botón Uso de la barra lateral compacta."
+  },
   "label_temp_chat": {
     "message": "Chat temporal"
   },
@@ -382,12 +388,6 @@
   },
   "tt_use_Alt_for_picker": {
     "message": "Usa Alt+{{shortcut}} para cambiar de modelo. ——————————————————— Haz clic en el primer campo, luego pulsa Tab para recorrer y ver los nombres de los modelos. ——————————————————— Pulsa cualquier tecla para asignar un atajo, Backspace para borrar, Tab para saltar."
-  },
-  "label_RegenerateAskToChangeResponse": {
-    "message": "Pedir cambios"
-  },
-  "tt_RegenerateAskToChangeResponse": {
-    "message": "Escribe cómo quieres cambiar o mejorar la respuesta anterior."
   },
   "label_ReadAloud": {
     "message": "Leer en voz alta"

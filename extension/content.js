@@ -1785,7 +1785,7 @@ const buildSvgSelectorForIconTokens = (tokenOrTokens) =>
     })
     .join(', ');
 
-const clickElementLikeUser = (el) => {
+const clickElementLikeUser = (el, { leavePointer = true } = {}) => {
   if (!el) return false;
   try {
     const rect = el.getBoundingClientRect();
@@ -1831,7 +1831,7 @@ const clickElementLikeUser = (el) => {
     if ('PointerEvent' in window) dispatch('pointerup', PointerEvent);
     dispatch('mouseup', MouseEvent);
     el.click();
-    if ('PointerEvent' in window) {
+    if (leavePointer && 'PointerEvent' in window) {
       dispatch('pointerout', PointerEvent);
       dispatch('pointerleave', PointerEvent);
     }
@@ -3494,68 +3494,6 @@ const clickElementLikeUser = (el) => {
 
   /* ===== End clickLowestSvgThenSubItemSvg Reusable Radix menu helpers ===== */
 
-  /* ===== Helpers: Regenerate, “Ask to change response" Helpers focus a Radix dropdown input ===== */
-
-  function placeCaret(input, { caret = 'end', selectAll = false } = {}) {
-    const len = input.value?.length ?? 0;
-    if (selectAll) {
-      input.setSelectionRange(0, len);
-    } else if (caret === 'start') {
-      input.setSelectionRange(0, 0);
-    } else {
-      input.setSelectionRange(len, len);
-    }
-  }
-
-  function focusLowestVisibleInputBySelector(selector, options = {}, attempt = 0) {
-    const { delays = DEFAULT_MENU_DELAYS, caret = 'end', selectAll = false } = options;
-    const inputs = Array.from(document.querySelectorAll(selector)).filter(isFullyVisibleAboveComposer);
-    const target = inputs.length ? inputs[inputs.length - 1] : null;
-
-    if (target) {
-      if (window.gsap && typeof flashBorder === 'function') flashBorder(target);
-      try {
-        target.scrollIntoView({ block: 'center', behavior: 'instant' });
-      } catch (_) { }
-      target.removeAttribute?.('disabled');
-      target.focus({ preventScroll: true });
-      placeCaret(target, { caret, selectAll });
-      return true;
-    }
-
-    if (attempt < delays.MAX_RETRY_ATTEMPTS) {
-      setTimeout(
-        () => focusLowestVisibleInputBySelector(selector, options, attempt + 1),
-        delays.RETRY_INTERVAL,
-      );
-    }
-    return false;
-  }
-
-  function runRadixMenuActionFocusInput(firstBtnPathPrefix, inputSelector, options = {}) {
-    const delays = { ...DEFAULT_MENU_DELAYS, ...(options.delays || {}) };
-    const btn =
-      (options.triggerSelector &&
-        lowestVisibleFromPaths(options.triggerSelector, 'button')) ||
-      lowestVisibleFromPaths(MENU_SELECTORS.buttonPath(firstBtnPathPrefix), 'button');
-    if (!btn) return false;
-
-    if (window.gsap && typeof flashBorder === 'function') flashBorder(btn);
-    const waitMs = openRadixMenuIfNeeded(btn, delays);
-
-    setTimeout(() => {
-      focusLowestVisibleInputBySelector(inputSelector, { ...options, delays });
-    }, waitMs);
-
-    return true;
-  }
-
-  function runRadixMenuActionFocusInputByName(firstBtnPathPrefix, inputName, options = {}) {
-    const sel = `input[name="${safeEsc(inputName)}"]`;
-    return runRadixMenuActionFocusInput(firstBtnPathPrefix, sel, options);
-  }
-  /* ===== End input focus helpers ===== */
-
   // Runtime bridge: diagnostics/manual model-menu activation by visible label.
   window.pressModelMenuItemByText = (needle) => {
     // Looks for any open menu (main or submenu) and clicks the first item containing the needle (case-insensitive)
@@ -3970,8 +3908,16 @@ const clickElementLikeUser = (el) => {
     }
   }
 
+  const SIDEBAR_HOME_PEEK_SELECTORS = [
+    'button[data-sidebar-destination="builtin:home"][data-slate-sidebar-peek-area="home"]',
+  ];
+  const APP_SHELL_HEADER_SIDEBAR_TOGGLE_SELECTORS = [
+    'button[aria-label="Toggle sidebar"][aria-controls="app-shell-sidebar"]',
+  ];
   const SIDEBAR_TOGGLE_SELECTORS = [
+    ...APP_SHELL_HEADER_SIDEBAR_TOGGLE_SELECTORS,
     'button[data-app-shell-sidebar-trigger="true"]',
+    'button[aria-controls="app-shell-sidebar"]',
     '[data-app-shell-titlebar] button[aria-controls="browser-sidebar-popover"]',
     'button[data-testid="close-sidebar-button"]',
     '#stage-sidebar-tiny-bar button[aria-controls="stage-slideover-sidebar"]',
@@ -3982,7 +3928,7 @@ const clickElementLikeUser = (el) => {
     'button[data-testid="open-sidebar-button"][aria-controls="stage-popover-sidebar"]',
   ];
   const NEW_CHAT_SELECTORS = [
-    'button:has(svg path[d^="M8.16675 2.50127"])',
+    'button[data-initial-home-action="new-chat"]:has(svg path[d^="M8.16675 2.50127"])',
     '[data-app-shell-titlebar] button:has(svg path[d^="M6.33325 1.80763"])',
     'a[data-testid="create-new-chat-button"]',
     'button[data-testid="create-new-chat-button"]',
@@ -4229,7 +4175,26 @@ const clickElementLikeUser = (el) => {
     true,
   );
 
-  function triggerNativeSidebarToggleButton() {
+  async function triggerNativeSidebarToggleButton() {
+    const miniHeaderToggle = findFirstVisibleElement(APP_SHELL_HEADER_SIDEBAR_TOGGLE_SELECTORS);
+    if (miniHeaderToggle instanceof HTMLElement) return safeClick(miniHeaderToggle);
+
+    const homePeek = findFirstVisibleElement(SIDEBAR_HOME_PEEK_SELECTORS);
+    if (
+      homePeek instanceof HTMLElement &&
+      isDirectActionVisible(homePeek) &&
+      clickElementLikeUser(homePeek, { leavePointer: false })
+    ) {
+      // Leaving the Home peek area here hides the mini header before its toggle can be used.
+      const revealedToggle = await waitForFirstVisibleElement(
+        APP_SHELL_HEADER_SIDEBAR_TOGGLE_SELECTORS,
+        1200,
+      );
+      if (revealedToggle instanceof HTMLElement && isDirectActionVisible(revealedToggle)) {
+        return safeClick(revealedToggle);
+      }
+    }
+
     const direct = findFirstVisibleElement(SIDEBAR_TOGGLE_SELECTORS);
     return safeClick(direct);
   }
@@ -4250,6 +4215,31 @@ const clickElementLikeUser = (el) => {
     shortcutKeyActivateInput: () => composerShortcutActions.inspect().diagnostic,
     shortcutKeyStudy: () => composerShortcutActions.inspect('composer-study-action').diagnostic,
   };
+  window.CSPShortcuts.inspectMany = (actionIds) => {
+    if (
+      !Array.isArray(actionIds) ||
+      actionIds.length > 64 ||
+      actionIds.some((actionId) => typeof actionId !== 'string')
+    )
+      return [];
+    const composerActionIds = actionIds.filter(
+      (actionId) => actionId === 'shortcutKeyActivateInput' || actionId === 'shortcutKeyStudy',
+    );
+    const composerDiagnostics = composerActionIds.length
+      ? composerShortcutActions.inspectBatch(composerActionIds)
+      : {};
+    return actionIds.map((actionId) => {
+      if (actionId === 'shortcutKeyActivateInput' || actionId === 'shortcutKeyStudy') {
+        return composerDiagnostics[actionId];
+      }
+      return shortcutTargetInspectors[actionId]?.() || ({
+        actionId,
+        implementation: 'legacy',
+        status: 'unavailable',
+        reason: 'legacy-resolver',
+      });
+    });
+  };
   window.CSPShortcuts.inspect = (actionId) => shortcutTargetInspectors[actionId]?.() || ({
     actionId, implementation: 'legacy', status: 'unavailable', reason: 'legacy-resolver',
   });
@@ -4258,8 +4248,8 @@ const clickElementLikeUser = (el) => {
     return searchShortcutActions.run();
   }
 
-  function triggerDirectComposerActivation() {
-    return composerShortcutActions.focus();
+  function triggerDirectComposerActivation({ traceToken } = {}) {
+    return composerShortcutActions.focus({ traceToken });
   }
 
   Object.assign(window, {
@@ -4300,7 +4290,6 @@ const clickElementLikeUser = (el) => {
     shortcutKeyToggleModelSelector: 'Slash',
     shortcutKeyShowOverlay: getSchemaShortcutDefaultCode('shortcutKeyShowOverlay', 'Period'),
     shortcutKeyRegenerateTryAgain: 'KeyR',
-    shortcutKeyRegenerateAskToChangeResponse: '',
     shortcutKeyMoreDotsReadAloud: '',
     shortcutKeyMoreDotsBranchInNewChat: '',
     shortcutKeyTemporaryChat: 'KeyP',
@@ -4780,7 +4769,7 @@ const clickElementLikeUser = (el) => {
       },
       Backspace: (stopButton) => {
         try {
-          stopButton?.click();
+          clickElementLikeUser(stopButton);
         } catch (e) {
           console.error('Backspace handler failed:', e);
         }
@@ -7304,14 +7293,23 @@ const clickElementLikeUser = (el) => {
 
     const SHORTCUT_ICON_TOKENS = {
       addPhotosFiles: [
+        'M8 14.691667',
         'M7.99994 14.6888',
         'M9.9998 18.3614',
         'M6.1416 10.1663',
       ],
-      branchInNewChatMenuItem: ['#branch-light-16', 'M11.6672 1.97461'],
+      branchInNewChatMenuItem: [
+        '#codex-icon-branch-light-16',
+        '#branch-light-16',
+        'M11.6672 1.97461',
+      ],
       createImage: ['M7 21.005'],
       deepResearch: ['img:deep_research_app/icon.png'],
-      moreDotsMenuButton: ['#ellipsis-horizontal-light-16', 'M3.33362 6.80811'],
+      moreDotsMenuButton: [
+        '#codex-icon-ellipsis-horizontal-light-16',
+        '#ellipsis-horizontal-light-16',
+        'M3.33362 6.80811',
+      ],
       newGptConversationMenuItem: [
         '#square-and-pencil-light-16',
         '#compose',
@@ -7319,14 +7317,18 @@ const clickElementLikeUser = (el) => {
         '#3a5c87',
       ],
       readAloudMenuItem: ['M9.75122 4.09203C9.75122', '#54f145'],
-      regenerateMenuButton: ['#arrows-clockwise-rotate-lg-light-16', 'M14.0219 8.22363'],
+      regenerateMenuButton: [
+        '#codex-icon-arrows-clockwise-rotate-lg-light-16',
+        '#arrows-clockwise-rotate-lg-light-16',
+        'M14.0219 8.22363',
+      ],
       searchWeb: ['M12 2c5.522'],
       study: window.CSPShortcuts.composer.STUDY_ICON_TOKENS,
       thinkingMenuButton: ['#127a53', '#c9d737'],
     };
 
     const REGENERATE_MENU_TRIGGER_SELECTOR =
-      '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#arrows-clockwise-rotate-lg-light-16"]), .turn-action-controls button[aria-haspopup="menu"]:has(svg path[d^="M14.0219 8.22363"])';
+      '.turn-action-controls button[aria-label="More actions"][aria-haspopup="menu"]:has(svg use[href$="#codex-icon-ellipsis-horizontal-light-16"]), .turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#arrows-clockwise-rotate-lg-light-16"]), .turn-action-controls button[aria-haspopup="menu"]:has(svg path[d^="M14.0219 8.22363"])';
 
     const LEGACY_THINKING_MENU_ITEM_BY_OPTION_ID = {
       'thinking-extended': '#143e56',
@@ -7464,7 +7466,7 @@ const clickElementLikeUser = (el) => {
         BOTTOM_BAR_CONTAINER_SELECTOR,
         {
           triggerSelector:
-            '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#ellipsis-horizontal-light-16"]), .turn-action-controls button[aria-haspopup="menu"]:has(svg path[d^="M3.33362 6.80811"])',
+            '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#codex-icon-ellipsis-horizontal-light-16"]), .turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#ellipsis-horizontal-light-16"]), .turn-action-controls button[aria-haspopup="menu"]:has(svg path[d^="M3.33362 6.80811"])',
           requireTriggerSelector: true,
           menuRootResolver: findOpenMenuForTrigger,
         },
@@ -7477,18 +7479,6 @@ const clickElementLikeUser = (el) => {
         SHORTCUT_ICON_TOKENS.regenerateMenuButton,
         undefined,
         { triggerSelector: REGENERATE_MENU_TRIGGER_SELECTOR },
-      );
-    }
-
-    function runRegenerateAskToChangeResponseShortcut() {
-      runRadixMenuActionFocusInputByName(
-        SHORTCUT_ICON_TOKENS.regenerateMenuButton,
-        'contextual-retry-feedback',
-        {
-          caret: 'end',
-          selectAll: false,
-          triggerSelector: REGENERATE_MENU_TRIGGER_SELECTOR,
-        },
       );
     }
 
@@ -7508,8 +7498,8 @@ const clickElementLikeUser = (el) => {
       );
     }
 
-    function runStudyShortcut() {
-      return composerShortcutActions.study();
+    function runStudyShortcut({ seamTraceToken } = {}) {
+      return composerShortcutActions.study({ traceToken: seamTraceToken });
     }
 
     function runLegacyThinkingEffortShortcut(optionId) {
@@ -7528,6 +7518,8 @@ const clickElementLikeUser = (el) => {
 
     function runTemporaryChatShortcut() {
       const selectors = [
+        'button:has(svg use[href$="#codex-icon-incognito-light-16"])',
+        'button:has(svg use[href$="#codex-icon-incognito-light-20"])',
         'button:has(svg use[href$="#chat-bubble-dashed-light-20"])',
         'button:has(svg use[href$="#chat-bubble-checkmark-dashed-light-20"])',
       ];
@@ -7549,22 +7541,34 @@ const clickElementLikeUser = (el) => {
         send: ['#send-prompt-style-thin', '#01bab7'],
       };
       const DICTATE_START_BUTTON_SELECTORS = [
+        'button:has(svg use[href$="#codex-icon-microphone-light-16"])',
+        'button:has(svg use[href$="#codex-icon-microphone-light-20"])',
         'button:has(svg use[href$="#microphone-light-16"])',
         'button:has(svg use[href$="#microphone-light-20"])',
         'button:has(svg path[d^="M12.4584 8.96973"])',
       ];
       const DICTATE_SUBMIT_SYMBOL_SELECTOR = 'button:has(svg use[href$="#arrow-up-lg-light-20"])';
-      const DICTATE_SUBMIT_PATH_SELECTOR =
-        'button[type="button"]:has(svg path[d^="M9.31697 3.08317"])';
-      const DICTATE_ACTIVE_CANCEL_SYMBOL_SELECTOR =
-        'button:has(svg use[href$="#xmark-lg-light-20"])';
-      const DICTATE_ACTIVE_STOP_SYMBOL_SELECTOR =
-        'button:has(svg use[href$="#stop-fill-light-20"])';
+      const DICTATE_SUBMIT_PATH_SELECTORS = [
+        'button:has(svg path[d^="M9.33467 16.6663"])',
+        'button[type="button"]:has(svg path[d^="M9.31697 3.08317"])',
+      ];
+      const DICTATE_ACTIVE_CANCEL_SELECTORS = [
+        'button:has(svg use[href$="#codex-icon-xmark-lg-regular-16"])',
+        'button:has(svg use[href$="#codex-icon-xmark-lg-light-20"])',
+        'button:has(svg use[href$="#xmark-lg-light-20"])',
+      ];
+      const DICTATE_ACTIVE_STOP_SELECTORS = [
+        'button:has(svg path[d^="M4.5 5.75C4.5 5.05964"])',
+        'button:has(svg use[href$="#stop-fill-light-20"])',
+      ];
       const DICTATE_STOP_BUTTON_SELECTORS = [
+        'button:has(svg path[d^="M4.5 5.75C4.5 5.05964"])',
         'button:has(svg use[href$="#stop-fill-light-20"])',
         'button[type="button"]:has(svg path[d^="M13.0834 3.91846"])',
       ];
       const DICTATE_CANCEL_BUTTON_SELECTORS = [
+        'button:has(svg use[href$="#codex-icon-xmark-lg-regular-16"])',
+        'button:has(svg use[href$="#codex-icon-xmark-lg-light-20"])',
         'button:has(svg use[href$="#xmark-lg-light-20"])',
         'button[type="button"]:has(svg path[d^="M14.779 4.27903"])',
       ];
@@ -7630,12 +7634,13 @@ const clickElementLikeUser = (el) => {
         // While dictation is active, ChatGPT exposes distinct Cancel, Stop, and Transcribe-and-send controls.
         // The Dictate toggle confirms/sends; Stop-and-Transcribe and Cancel have separate shortcuts.
         const hasCurrentActiveDictationControls =
-          findFirstClickable(composerRoot, DICTATE_ACTIVE_CANCEL_SYMBOL_SELECTOR) &&
-          findFirstClickable(composerRoot, DICTATE_ACTIVE_STOP_SYMBOL_SELECTOR);
+          findFirstClickable(composerRoot, ...DICTATE_ACTIVE_CANCEL_SELECTORS) &&
+          findFirstClickable(composerRoot, ...DICTATE_ACTIVE_STOP_SELECTORS);
         const submitDictationBtn =
           (hasCurrentActiveDictationControls &&
-            findFirstClickable(composerRoot, DICTATE_SUBMIT_SYMBOL_SELECTOR)) ||
-          findFirstClickable(composerRoot, DICTATE_SUBMIT_PATH_SELECTOR);
+            (findFirstClickable(composerRoot, DICTATE_SUBMIT_SYMBOL_SELECTOR) ||
+              findFirstClickable(composerRoot, ...DICTATE_SUBMIT_PATH_SELECTORS))) ||
+          findFirstClickable(composerRoot, ...DICTATE_SUBMIT_PATH_SELECTORS);
         if (clickComposerControl(submitDictationBtn)) return;
 
         // Otherwise start dictation (avoid Voice Mode button).
@@ -7726,8 +7731,8 @@ const clickElementLikeUser = (el) => {
       shortcutKeyToggleChatWork: () => {
         void triggerNativeChatWorkToggle();
       },
-      shortcutKeySearchConversationHistory: () => {
-        void searchShortcutActions.run();
+      shortcutKeySearchConversationHistory: ({ seamTraceToken } = {}) => {
+        void searchShortcutActions.run({ traceToken: seamTraceToken });
       },
       shortcutKeyClickNativeScrollToBottom: () => {
         // native scroll to bottom
@@ -7744,7 +7749,7 @@ const clickElementLikeUser = (el) => {
         animateBoundaryScrollTo(el, 'top');
       },
       // @note Toggle Sidebar Function
-      shortcutKeyToggleSidebar: function toggleSidebar() {
+      shortcutKeyToggleSidebar: async function toggleSidebar() {
         // —— Directional snap logic ——
         const slimBarEl = document.getElementById('stage-sidebar-tiny-bar');
         const sidebarHost = getSlimSidebarHost();
@@ -7755,7 +7760,7 @@ const clickElementLikeUser = (el) => {
           window.flashSlimSidebarBar();
         }
 
-        if (triggerNativeSidebarToggleButton()) {
+        if (await triggerNativeSidebarToggleButton()) {
           setTimeout(() => { }, 30);
           return;
         }
@@ -7763,8 +7768,8 @@ const clickElementLikeUser = (el) => {
         // If still nothing, just exit
         setTimeout(() => { }, 30);
       },
-      shortcutKeyActivateInput: function activateInput() {
-        triggerDirectComposerActivation();
+      shortcutKeyActivateInput: function activateInput({ seamTraceToken } = {}) {
+        triggerDirectComposerActivation({ traceToken: seamTraceToken });
       },
       shortcutKeySearchWeb: () => runIconToolbarShortcut('searchWeb'),
       selectThenCopy: runSelectThenCopyShortcut,
@@ -7772,7 +7777,6 @@ const clickElementLikeUser = (el) => {
         window.toggleModelSelector();
       },
       shortcutKeyRegenerateTryAgain: runRegenerateTryAgainShortcut,
-      shortcutKeyRegenerateAskToChangeResponse: runRegenerateAskToChangeResponseShortcut,
       shortcutKeyMoreDotsReadAloud: runReadAloudShortcut,
       shortcutKeyMoreDotsBranchInNewChat: runBranchInNewChatShortcut,
       shortcutKeyThinkingLight: () => runLegacyThinkingEffortShortcut('thinking-light'),
@@ -7791,7 +7795,9 @@ const clickElementLikeUser = (el) => {
         // Keep native Share activation inside the trusted Alt-key task; the
         // helper's default mode yields and delays before clicking.
         void clickButtonBySelector(
-          '[data-testid="app-shell-header-context-menu-surface"] > [data-app-shell-header-obstacle="true"] button:has(svg use[href$="#arrow-up-open-base-light-20"]), ' +
+          '[data-testid="app-shell-header-context-menu-surface"] button:has(svg use[href$="#codex-icon-arrow-up-open-base-light-20"]), ' +
+            '[data-testid="app-shell-header-context-menu-surface"] button:has(svg use[href$="#codex-icon-arrow-up-open-base-light-16"]), ' +
+            '[data-testid="app-shell-header-context-menu-surface"] > [data-app-shell-header-obstacle="true"] button:has(svg use[href$="#arrow-up-open-base-light-20"]), ' +
             '[data-testid="app-shell-header-context-menu-surface"] > [data-app-shell-header-obstacle="true"] button:has(svg use[href$="#arrow-up-open-base-light-16"]), ' +
             '[data-testid="app-shell-header-context-menu-surface"] > [data-app-shell-header-obstacle="true"] button:has(svg path[d^="M13.3337"])',
           { immediate: true },
@@ -7885,7 +7891,20 @@ const clickElementLikeUser = (el) => {
       if (typeof action !== 'function') return false;
       event.preventDefault();
       recordShortcutUsage(storageKey);
-      action({ previewOnly: false, event, ...options });
+      const actionOptions = { previewOnly: false, event, ...options };
+      if (
+        (storageKey === 'shortcutKeySearchConversationHistory' ||
+          storageKey === 'shortcutKeyActivateInput' ||
+          storageKey === 'shortcutKeyStudy') &&
+        event.isTrusted === true &&
+        event.defaultPrevented === true
+      ) {
+        try {
+          const traceToken = window.__cgcspShortcutSeamTrace?.begin?.(storageKey, true, true);
+          if (typeof traceToken === 'string') actionOptions.seamTraceToken = traceToken;
+        } catch {}
+      }
+      action(actionOptions);
       return true;
     };
 
@@ -17239,10 +17258,7 @@ ${groupMarkup.join('')}
         },
         {
           header: 'Regenerate Response',
-          keys: [
-            'shortcutKeyRegenerateTryAgain',
-            'shortcutKeyRegenerateAskToChangeResponse',
-          ],
+          keys: ['shortcutKeyRegenerateTryAgain'],
         },
         {
           header: 'Message Tools',
@@ -17306,6 +17322,7 @@ ${groupMarkup.join('')}
     const retiredShortcutKeys = new Set([
       'shortcutKeyPreviousThread',
       'shortcutKeyNextThread',
+      'shortcutKeyRegenerateAskToChangeResponse',
     ]);
 
     const catchAllKeys = Object.keys(cfg)

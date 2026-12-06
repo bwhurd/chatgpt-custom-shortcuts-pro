@@ -142,6 +142,7 @@ async function main() {
     ['Code and text', 'check'],
     ['Validator regression', 'test:validators'],
     ['Library hide-pasted regression', 'test:library-hide-pasted'],
+    ['Mini-sidebar usage percentages regression', 'test:mini-sidebar-usage'],
     ['ZIP builder required-input guard', 'test:zip-builder'],
     ['Settings wiring', 'validate:keys'],
     ['Shortcut report and inventory contracts', 'test:shortcuts:contracts'],

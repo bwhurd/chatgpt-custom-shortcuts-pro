@@ -35,9 +35,22 @@ class FakeHTMLElement {
   }
 
   closest(selector) {
-    if (selector !== '[aria-hidden="true"]') return null;
+    if (
+      !['[aria-hidden="true"]', '[data-composer-overlay-floating-ui]', '[role="menu"]'].includes(
+        selector,
+      )
+    ) {
+      return null;
+    }
     for (let node = this; node; node = node.parentElement) {
-      if (node.getAttribute('aria-hidden') === 'true') return node;
+      if (
+        (selector === '[aria-hidden="true"]' && node.getAttribute('aria-hidden') === 'true') ||
+        (selector === '[data-composer-overlay-floating-ui]' &&
+          node.hasAttribute('data-composer-overlay-floating-ui')) ||
+        (selector === '[role="menu"]' && node.getAttribute('role') === 'menu')
+      ) {
+        return node;
+      }
     }
     return null;
   }
@@ -184,7 +197,7 @@ test('Study capture accepts the observed mention-list overlay and exact Study gl
   }
 });
 
-test('Study capture rejects a closed Plus control and an unrelated floating overlay', async () => {
+test('Study capture requires an open Plus control and accepts the unique portaled Study row', async () => {
   const core = await coreModule;
   const { exports } = await core.loadDevScrapeWideContract();
   const definition = exports.DUMP_REGISTRY.find(
@@ -210,7 +223,7 @@ test('Study capture rejects a closed Plus control and an unrelated floating over
   assert.equal(
     (await capture(makeStudyDocument({ glyph: '#book-open-light-16', overlay: 'unrelated' })))
       .status,
-    'failed',
+    'captured',
   );
   assert.equal((await capture(makeStudyDocument({ glyph: '#books-light-20' }))).status, 'failed');
   assert.equal(

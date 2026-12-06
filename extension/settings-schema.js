@@ -8,14 +8,21 @@
   // idempotent cleanup in both content and popup bootstrap so old assignments
   // are released even when the popup has not opened since the update.
   if (typeof globalThis.chrome?.storage?.sync?.remove === 'function') {
-    chrome.storage.sync.remove(['shortcutKeyPreviousThread', 'shortcutKeyNextThread'], () => {
-      if (chrome.runtime?.lastError) {
-        console.warn(
-          '[csp] Could not clear disabled response shortcuts:',
-          chrome.runtime.lastError,
-        );
-      }
-    });
+    chrome.storage.sync.remove(
+      [
+        'shortcutKeyPreviousThread',
+        'shortcutKeyNextThread',
+        'shortcutKeyRegenerateAskToChangeResponse',
+      ],
+      () => {
+        if (chrome.runtime?.lastError) {
+          console.warn(
+            '[csp] Could not clear retired shortcut assignments:',
+            chrome.runtime.lastError,
+          );
+        }
+      },
+    );
   }
 
   window.CSP_SETTINGS_SCHEMA.excludeDefaultsKeys = [
@@ -133,7 +140,6 @@
       shortcutKeyMoreDotsReadAloud: 'label_ReadAloud',
 
       shortcutKeyRegenerateTryAgain: 'label_regenerate',
-      shortcutKeyRegenerateAskToChangeResponse: 'label_RegenerateAskToChangeResponse',
 
       shortcutKeySearchWeb: 'label_search_web',
       shortcutKeyStudy: 'label_study',
@@ -216,7 +222,7 @@
       {
         headerI18nKey: 'section_regenerate',
         header: 'Regenerate Response',
-        keys: ['shortcutKeyRegenerateTryAgain', 'shortcutKeyRegenerateAskToChangeResponse'],
+        keys: ['shortcutKeyRegenerateTryAgain'],
       },
       {
         headerI18nKey: 'section_message_tools',
@@ -254,6 +260,7 @@
       doNotIncludeLabelsCheckbox: false,
       clickToCopyInlineCodeEnabled: false,
       hidePastedLibraryFilesEnabled: false,
+      showMiniSidebarUsagePercentagesEnabled: false,
       codeboxWrapEnabled: false,
     },
 

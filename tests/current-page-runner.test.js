@@ -28,6 +28,63 @@ test(
     }
   },
 );
+
+test(
+  'current-page runner forwards selected shortcuts and deferred activation during probe runs',
+  { skip: process.platform !== 'win32' && 'The authenticated runner is Windows-local.' },
+  (t) => {
+    const fixture = createFixture(t);
+    const actionId = 'shortcutKeyNewGptConversation';
+    const selectedActionId = 'shortcutKeyTemporaryChat';
+    const result = runRunner(
+      fixture,
+      [
+        '--probe-shortcuts',
+        '--shortcut-action-id',
+        selectedActionId,
+        '--defer-shortcut-action-id',
+        actionId,
+      ],
+      {
+        CI: '',
+        CURRENT_PAGE_RUNNER_SCENARIO: 'capture-passing-nonzero',
+      },
+    );
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    const args = JSON.parse(fs.readFileSync(`${fixture.spawnLogPath}.args.json`, 'utf8'));
+    assert.equal(args.includes('--probe-shortcuts'), true);
+    assert.equal(args.includes('--prepare-capture-only'), false);
+    const shortcutIndex = args.indexOf('--shortcut-action-id');
+    assert.notEqual(shortcutIndex, -1);
+    assert.equal(args[shortcutIndex + 1], selectedActionId);
+    const deferIndex = args.indexOf('--defer-shortcut-action-id');
+    assert.notEqual(deferIndex, -1);
+    assert.equal(args[deferIndex + 1], actionId);
+    const receipt = JSON.parse(
+      fs.readFileSync(path.join(fixture.outputDirectory, 'receipt.json'), 'utf8'),
+    );
+    assert.equal(receipt.probeShortcuts, true);
+  },
+);
+
+test('current-page runner rejects activation deferral without probe mode before browser capture', (t) => {
+  const fixture = createFixture(t);
+  const result = runRunner(fixture, [
+    '--defer-shortcut-action-id',
+    'shortcutKeyNewGptConversation',
+  ]);
+  assert.equal(result.status, 2, `${result.stdout}\n${result.stderr}`);
+  assertNoChildProcesses(fixture);
+  assert.match(result.stdout, /requires --probe-shortcuts/);
+});
+
+test('current-page runner rejects shortcut filters without probe mode before browser capture', (t) => {
+  const fixture = createFixture(t);
+  const result = runRunner(fixture, ['--shortcut-action-id', 'shortcutKeyTemporaryChat']);
+  assert.equal(result.status, 2, `${result.stdout}\n${result.stderr}`);
+  assertNoChildProcesses(fixture);
+  assert.match(result.stdout, /requires --probe-shortcuts/);
+});
 const temporaryPrefix = 'cgcsp-current-page-runner-';
 const sourceFiles = {
   runner: path.join(repositoryRoot, 'scripts', 'run-current-page-check.mjs'),

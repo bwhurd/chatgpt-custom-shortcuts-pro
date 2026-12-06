@@ -13,7 +13,11 @@ const [schema, options, popup, cloud, manifest, analytics] = await Promise.all(
     'extension/analytics.js',
   ].map((path) => readFile(new URL(path, root), 'utf8')),
 );
-const disabled = ['shortcutKeyPreviousThread', 'shortcutKeyNextThread'];
+const disabled = [
+  'shortcutKeyPreviousThread',
+  'shortcutKeyNextThread',
+  'shortcutKeyRegenerateAskToChangeResponse',
+];
 let optionsConfig;
 function OptionsSync(config) {
   optionsConfig = config;
@@ -41,6 +45,7 @@ for (const values of [
   const stored = {
     shortcutKeyPreviousThread: values[0],
     shortcutKeyNextThread: values[1],
+    shortcutKeyRegenerateAskToChangeResponse: 'KeyR',
     shortcutKeySearchWeb: 'KeyJ',
     modelPickerKeyCodesLegacy: ['F1', 'Digit2'],
     unrelatedCloudBackup: 'keep',

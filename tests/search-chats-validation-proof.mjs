@@ -13,13 +13,16 @@ const searchModule = await readFile(
 const item = { actionId: 'shortcutKeySearchConversationHistory', type: 'direct-control' };
 const replaceAction = (body) => {
   const anchor =
-    /shortcutKeySearchConversationHistory: \(\) => \{\s*void searchShortcutActions.run\(\);\s*\}/g;
+    /shortcutKeySearchConversationHistory: \(\{ seamTraceToken \} = \{\}\) => \{\s*void searchShortcutActions.run\(\{ traceToken: seamTraceToken \}\);\s*\}/g;
   assert.equal(
     [...content.matchAll(anchor)].length,
     1,
     'Mutation must hit exactly the real Search action',
   );
-  return content.replace(anchor, `shortcutKeySearchConversationHistory: () => { ${body} }`);
+  return content.replace(
+    anchor,
+    `shortcutKeySearchConversationHistory: ({ seamTraceToken } = {}) => { ${body} }`,
+  );
 };
 const oldSelectors = searchModule.replaceAll('#magnifying-glass-lg-light-', '#missing-search-');
 assert.notEqual(oldSelectors, searchModule, 'Historical mutation must hit actual module');

@@ -19,7 +19,6 @@ export async function runResponseCase(context, content, item, started) {
   page.on('pageerror', (e) => errors.push(e.message));
   try {
     const branch = item.actionId === 'shortcutKeyMoreDotsBranchInNewChat';
-    const feedback = item.actionId === 'shortcutKeyRegenerateAskToChangeResponse';
     const gpt = item.type === 'gpt-menu';
     const triggerSymbol = branch
       ? 'ellipsis-horizontal-light-16'
@@ -47,7 +46,7 @@ export async function runResponseCase(context, content, item, started) {
           trigger.setAttribute('aria-expanded', 'true');
           document.body.insertAdjacentHTML(
             'beforeend',
-            `<div role="menu" id="native-menu" data-radix-menu-content data-state="open" aria-labelledby="radix-trigger"><div role="menuitem" id="decoy-arrow-up"><svg><use href="#arrow-up-md-light-16" /></svg></div><div role="menuitem" id="native-action"><svg>${gpt ? `<path d="M2.6687 11.333V8.66699C2.6687" />` : `<use href="#${actionSymbol}" />`}</svg></div><div role="menuitem" id="decoy-globe"><svg><use href="#globe-slash-light-16" /></svg></div><input id="feedback" name="contextual-retry-feedback" value="Improve answer"></div>`,
+            `<div role="menu" id="native-menu" data-radix-menu-content data-state="open" aria-labelledby="radix-trigger"><div role="menuitem" id="decoy-arrow-up"><svg><use href="#arrow-up-md-light-16" /></svg></div><div role="menuitem" id="native-action"><svg>${gpt ? `<path d="M2.6687 11.333V8.66699C2.6687" />` : `<use href="#${actionSymbol}" />`}</svg></div><div role="menuitem" id="decoy-globe"><svg><use href="#globe-slash-light-16" /></svg></div></div>`,
           );
           document.querySelectorAll('[role="menuitem"]').forEach((item) => {
             item.onclick = () => window.fixtureClicks.push(item.id);
@@ -63,14 +62,9 @@ export async function runResponseCase(context, content, item, started) {
     await page.keyboard.press(`Alt+Shift+${code}`);
     assert.deepEqual(await page.evaluate(() => window.fixtureClicks), []);
     await page.keyboard.press(`Alt+${code}`);
-    await page.waitForFunction(
-      (feedback) =>
-        feedback
-          ? document.activeElement.id === 'feedback'
-          : window.fixtureClicks.includes('native-action'),
-      feedback,
-      { timeout: 2000 },
-    );
+    await page.waitForFunction(() => window.fixtureClicks.includes('native-action'), undefined, {
+      timeout: 2000,
+    });
     const observed = await page.evaluate(() => ({
       clicks: window.fixtureClicks,
       focus: document.activeElement.id,

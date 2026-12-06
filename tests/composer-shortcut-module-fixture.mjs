@@ -2,8 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { chromium } from 'playwright';
+import composerModule from '../extension/shortcuts/composer.js';
+import { readShortcutSeamTrace } from '../scripts/lib/shortcut-seam-trace.mjs';
 import { extractFastRuntime } from './playwright/lib/shortcut-fast-cases.mjs';
-import { readInstalledTargets } from './playwright/lib/shortcut-target-inspection.mjs';
+import {
+  readInstalledTargetBatch,
+  readInstalledTargets,
+} from './playwright/lib/shortcut-target-inspection.mjs';
 
 const moduleSource = await readFile(
   new URL('../extension/shortcuts/composer.js', import.meta.url),
@@ -17,6 +22,8 @@ assert.equal(
   'module loads without DOM, storage, timers or listeners',
 );
 passive.CSPShortcuts.inspect = (actionId) => ({ actionId, status: 'ready' });
+passive.CSPShortcuts.inspectMany = (actionIds) =>
+  actionIds.map((actionId) => ({ actionId, status: 'ready', reason: 'one-eligible-composer' }));
 const installedRows = vm.runInContext(
   `(${readInstalledTargets.toString()})(['shortcutKeyActivateInput','shortcutKeyStudy'], ${JSON.stringify({ composer: passive.CSPShortcuts.composer.sourceSignature })})`,
   passive,
@@ -27,13 +34,23 @@ assert.equal(
   true,
   'existing inspection collector routes both composer actions',
 );
+const installedBatchRows = vm.runInContext(
+  `(${readInstalledTargetBatch.toString()})(['shortcutKeyActivateInput','shortcutKeyStudy'], ${JSON.stringify({ composer: passive.CSPShortcuts.composer.sourceSignature })})`,
+  passive,
+);
+assert.equal(installedBatchRows.length, 2);
+assert.equal(installedBatchRows[1].reason, 'one-eligible-composer');
 const content = await readFile(new URL('../extension/content.js', import.meta.url), 'utf8');
 const runtime = await extractFastRuntime(content, 'shortcutKeyStudy');
+const studyTraceExpression = `window.studyTracePromise = (${readShortcutSeamTrace.toString()})(['shortcutKeyStudy'], 10000, { search: 'unused', composer: ${JSON.stringify(composerModule.sourceSignature)} }, () => [], () => false);`;
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
   await page.setContent(`
     <div contenteditable="true" role="textbox" id="wrong">Wrong editor</div>
+    <form data-thread-find-composer="true" inert>
+      <div id="inert-composer" class="ProseMirror" contenteditable="true" role="textbox">Inert editor</div>
+    </form>
     <form data-thread-find-composer="true">
       <div hidden class="ProseMirror" contenteditable="true" role="textbox">Hidden</div>
       <div aria-disabled="true" class="ProseMirror" contenteditable="true" role="textbox">Disabled</div>
@@ -45,6 +62,27 @@ try {
   await page.addScriptTag({
     content: `${runtime.source}\nwindow.pilot = composerShortcutActions;`,
   });
+  const batchInspection = await page.evaluate(() => {
+    const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, 'querySelectorAll');
+    const composerInputSelectors = new Set([
+      'form[data-thread-find-composer="true"] div.ProseMirror[contenteditable="true"][role="textbox"]',
+      'form[data-chatgpt-composer] [data-composer-markdown][contenteditable="true"][role="textbox"]',
+    ]);
+    let composerQueries = 0;
+    Document.prototype.querySelectorAll = function (selector) {
+      if (composerInputSelectors.has(selector)) composerQueries += 1;
+      return descriptor.value.call(this, selector);
+    };
+    try {
+      const rows = window.pilot.inspectBatch();
+      return { composerQueries, rows };
+    } finally {
+      Object.defineProperty(Document.prototype, 'querySelectorAll', descriptor);
+    }
+  });
+  assert.equal(batchInspection.composerQueries, 2, 'the batch resolves the shared composer once');
+  assert.equal(batchInspection.rows.shortcutKeyActivateInput.status, 'ready');
+  assert.equal(batchInspection.rows.shortcutKeyStudy.status, 'needs-state');
   await page.evaluate(() => {
     window.clicks = [];
     window.allowStudy = true;
@@ -55,14 +93,14 @@ try {
       document.querySelector('[role="menu"]')?.remove();
       document.body.insertAdjacentHTML(
         'beforeend',
-        '<div role="menu"><button type="button" role="menuitem" data-list-navigation-item="true" hidden id="study"><svg><use href="#book-open-light-20"></use></svg>Study</button></div>',
+        '<div role="menu"><button type="button" role="menuitem" data-list-navigation-item="true" hidden id="study"><svg><use href="#codex-icon-book-open-light-20"></use></svg>Study</button></div>',
       );
       document.getElementById('study').onclick = () => {
         window.clicks.push('study');
         input.innerHTML = window.originalDraftHtml;
         document.querySelector('[role="menu"]').remove();
         document.getElementById('footer').innerHTML =
-          '<button type="button" id="selected"><svg><use href="#book-open-light-20"></use></svg>Study</button>';
+          '<button type="button" id="selected"><svg><use href="#codex-icon-book-open-light-20"></use></svg>Study</button>';
         document.getElementById('selected').onclick = (event) => {
           window.clicks.push('remove');
           event.currentTarget.remove();
@@ -114,18 +152,38 @@ try {
     'inspection does not open a menu or insert query text',
   );
   assert.deepEqual(await page.evaluate(() => window.clicks), []);
-  const outcomes = await page.evaluate(() =>
-    Promise.all([window.pilot.study(), window.pilot.study()]),
-  );
-  assert.equal(outcomes[0].status, 'activated');
-  assert.equal(outcomes[1].status, 'busy');
+  await page.addScriptTag({ content: studyTraceExpression });
+  await page.evaluate(() => {
+    window.CSP_SHORTCUTS_EFFECTIVE = {
+      ...(window.CSP_SHORTCUTS_EFFECTIVE || {}),
+      shortcutKeyStudy: 'Backquote',
+    };
+  });
+  await page.keyboard.press('Alt+Backquote');
+  const busyOutcome = await page.evaluate(() => window.pilot.study());
+  assert.equal(busyOutcome.status, 'busy');
+  await page.locator('#selected').waitFor({ state: 'attached' });
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
   assert.deepEqual(await page.evaluate(() => window.clicks), ['plus', 'study']);
+  await page.evaluate(() => window.__cgcspShortcutSeamTrace.stop('explicit-stop'));
+  const selectedTrace = await page.evaluate(() => window.studyTracePromise);
+  assert.equal(selectedTrace.attempts[0].outcome, 'success');
+  assert.equal(selectedTrace.attempts[0].reason, 'study-selected');
+  assert.equal(selectedTrace.observerCountAfterStop, 0);
   assert.equal(await page.locator('#composer').innerHTML(), '<p>Keep <b>my draft</b></p>');
   assert.equal(
     await page.evaluate(() => window.pilot.inspect('composer-study-action').diagnostic.reason),
     'study-selected',
   );
-  await page.evaluate(() => window.pilot.study());
+  await page.addScriptTag({ content: studyTraceExpression });
+  await page.keyboard.press('Alt+Backquote');
+  await page.locator('#selected').waitFor({ state: 'detached' });
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  await page.evaluate(() => window.__cgcspShortcutSeamTrace.stop('explicit-stop'));
+  const clearedTrace = await page.evaluate(() => window.studyTracePromise);
+  assert.equal(clearedTrace.attempts[0].outcome, 'success');
+  assert.equal(clearedTrace.attempts[0].reason, 'study-cleared');
+  assert.equal(clearedTrace.observerCountAfterStop, 0);
   assert.equal(await page.locator('#selected').count(), 0);
   assert.deepEqual(await page.evaluate(() => window.clicks), ['plus', 'study', 'remove']);
 

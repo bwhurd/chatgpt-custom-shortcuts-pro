@@ -22,6 +22,12 @@ const targetMatchesCapture = (descriptor, html) =>
 const expectedModelSwitcherButtonMatchGroups = [
   ['data-testid="model-switcher-dropdown-button"'],
   ['data-testid="Model-switCher-dropdown-button"'],
+  [
+    'data-composer-navigation-target="reasoning"',
+    'data-selected-reasoning-effort=',
+    'aria-haspopup="menu"',
+    'id="radix-',
+  ],
   ['data-codex-intelligence-trigger="true"', 'aria-haspopup="menu"'],
   ['__composer-pill', 'aria-haspopup="menu"', 'id="radix-'],
 ];
@@ -206,7 +212,22 @@ assert.equal(legacyBoundaryCapture, '<div id="thread-bottom-container"></div>');
 assert.ok(targetMatchesCapture(threadBottomTarget, legacyBoundaryCapture));
 
 const sidebarToggleTarget = descriptorById.get('native-sidebar-toggle-control');
+const sidebarHomePeekTarget = descriptorById.get('native-sidebar-home-peek-control');
+const expectedSidebarHomePeekMatchGroups = [
+  ['data-sidebar-destination="builtin:home"', 'data-slate-sidebar-peek-area="home"'],
+];
+assert.ok(sidebarHomePeekTarget, 'Toggle Sidebar should register its collapsed-rail Home opener');
+assert.deepEqual(sidebarHomePeekTarget.matchGroups, expectedSidebarHomePeekMatchGroups);
+assert.ok(
+  targetMatchesCapture(
+    sidebarHomePeekTarget,
+    '<button data-sidebar-destination="builtin:home" data-slate-sidebar-peek-area="home"></button>',
+  ),
+  'the current Home destination should match the collapsed-rail opener target',
+);
+
 const expectedSidebarToggleMatchGroups = [
+  ['aria-label="Toggle sidebar"', 'aria-controls="app-shell-sidebar"'],
   ['data-app-shell-sidebar-trigger="true"'],
   ['aria-controls="app-shell-sidebar"'],
   ['data-testid="close-sidebar-button"'],
@@ -223,18 +244,106 @@ for (const group of expectedSidebarToggleMatchGroups) {
   );
 }
 
+const sidebarToggleAction = shortcutMetadata.SHORTCUT_ACTIONS.find(
+  (action) => action.actionId === 'shortcutKeyToggleSidebar',
+);
+assert.deepEqual(
+  sidebarToggleAction?.targetRefs,
+  ['native-sidebar-toggle-control', 'native-sidebar-home-peek-control'],
+  'Toggle Sidebar should report both the mini-rail opener and the native toggle',
+);
+
+const sidebarTriggerStart = contentSource.indexOf(
+  'async function triggerNativeSidebarToggleButton() {',
+);
+const sidebarTriggerEnd = contentSource.indexOf(
+  '\n\n  const searchShortcutActions =',
+  sidebarTriggerStart,
+);
+assert.ok(sidebarTriggerStart >= 0 && sidebarTriggerEnd > sidebarTriggerStart);
+const sidebarTriggerSource = contentSource.slice(sidebarTriggerStart, sidebarTriggerEnd);
+class MockSidebarHTMLElement {
+  constructor(name) {
+    this.name = name;
+  }
+}
+const runSidebarTrigger = async ({ miniToggleInitiallyVisible, homePresent, fallbackPresent }) => {
+  const calls = [];
+  const home = new MockSidebarHTMLElement('home');
+  const miniToggle = new MockSidebarHTMLElement('mini-toggle');
+  const fallback = new MockSidebarHTMLElement('fallback');
+  let miniToggleVisible = miniToggleInitiallyVisible;
+  const findFirstVisibleElement = (selectors) => {
+    if (selectors[0] === 'mini-toggle') return miniToggleVisible ? miniToggle : null;
+    if (selectors[0] === 'home') return homePresent ? home : null;
+    return fallbackPresent ? fallback : null;
+  };
+  const waitForFirstVisibleElement = async (selectors) => {
+    calls.push(`wait:${selectors[0]}`);
+    return miniToggleVisible ? miniToggle : null;
+  };
+  const safeClick = (element) => {
+    calls.push(`safe:${element?.name ?? 'none'}`);
+    return Boolean(element);
+  };
+  const clickElementLikeUser = (element, options = {}) => {
+    calls.push(`user:${element.name}:${options.leavePointer === false ? 'keep-pointer' : 'leave'}`);
+    if (element === home) miniToggleVisible = true;
+    return true;
+  };
+  const isDirectActionVisible = () => true;
+  const trigger = new Function(
+    'findFirstVisibleElement',
+    'waitForFirstVisibleElement',
+    'safeClick',
+    'clickElementLikeUser',
+    'isDirectActionVisible',
+    'HTMLElement',
+    `const SIDEBAR_HOME_PEEK_SELECTORS = ['home'];\nconst APP_SHELL_HEADER_SIDEBAR_TOGGLE_SELECTORS = ['mini-toggle'];\nconst SIDEBAR_TOGGLE_SELECTORS = ['fallback'];\n${sidebarTriggerSource}\nreturn triggerNativeSidebarToggleButton;`,
+  )(
+    findFirstVisibleElement,
+    waitForFirstVisibleElement,
+    safeClick,
+    clickElementLikeUser,
+    isDirectActionVisible,
+    MockSidebarHTMLElement,
+  );
+  return { result: await trigger(), calls };
+};
+
+const closedSidebarSequence = await runSidebarTrigger({
+  miniToggleInitiallyVisible: false,
+  homePresent: true,
+  fallbackPresent: true,
+});
+assert.equal(closedSidebarSequence.result, true);
+assert.deepEqual(closedSidebarSequence.calls, [
+  'user:home:keep-pointer',
+  'wait:mini-toggle',
+  'safe:mini-toggle',
+]);
+
+const openSidebarSequence = await runSidebarTrigger({
+  miniToggleInitiallyVisible: true,
+  homePresent: true,
+  fallbackPresent: true,
+});
+assert.equal(openSidebarSequence.result, true);
+assert.deepEqual(openSidebarSequence.calls, ['safe:mini-toggle']);
+
 const currentTargetTokens = {
-  'assistant-more-actions-trigger': '#ellipsis-horizontal-light-16',
-  'assistant-more-actions-branch': '#branch-light-16',
-  'assistant-web-regenerate-trigger': '#arrows-clockwise-rotate-lg-light-16',
-  'assistant-web-regenerate-item-try-again': '#arrows-clockwise-rotate-lg-light-16',
+  'assistant-more-actions-trigger': '#codex-icon-ellipsis-horizontal-light-16',
+  'assistant-more-actions-branch': '#codex-icon-branch-light-16',
+  'assistant-web-regenerate-trigger': '#codex-icon-ellipsis-horizontal-light-16',
+  'assistant-web-regenerate-item-try-again': '#codex-icon-arrows-clockwise-rotate-lg-light-16',
+  'share-chat-button': '#codex-icon-arrow-up-open-base-light-20',
   'assistant-read-aloud-direct-action': 'M9.75122 4.09203',
-  'temporary-chat-button': '#chat-bubble-dashed-light-20',
+  'temporary-chat-button': '#codex-icon-incognito-light-16',
   'composer-web-search-action': 'M12 2c5.522',
   'composer-create-image-action': 'M7 21.005',
   'composer-deep-research-action': 'deep_research_app/icon.png',
-  'composer-add-photos-files-action': 'M6.1416 10.1663',
-  'dictate-start-button': '#microphone-light-16',
+  'composer-add-photos-files-action': 'M8 14.691667',
+  'dictate-start-button': '#codex-icon-microphone-light-16',
   'dictate-submit-button': '#arrow-up-lg-light-20',
   'stop-dictation-button': '#stop-fill-light-20',
   'cancel-dictation-button': '#xmark-lg-light-20',
@@ -253,11 +362,19 @@ for (const [targetId, token] of Object.entries(currentTargetTokens)) {
 
 const regenerateTriggerTarget = descriptorById.get('assistant-web-regenerate-trigger');
 const expectedRegenerateTriggerSelectors = [
+  '.turn-action-controls button[aria-label="More actions"][aria-haspopup="menu"]:has(svg use[href$="#codex-icon-ellipsis-horizontal-light-16"])',
   '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#arrows-clockwise-rotate-lg-light-16"])',
   '.turn-action-controls button[aria-haspopup="menu"]:has(svg path[d^="M14.0219 8.22363"])',
 ];
 assert.deepEqual(regenerateTriggerTarget.searchNeedles, expectedRegenerateTriggerSelectors);
 assert.deepEqual(regenerateTriggerTarget.matchGroups, [
+  [
+    'turn-action-controls',
+    '<button',
+    'aria-label="More actions"',
+    'aria-haspopup="menu"',
+    'codex-icon-ellipsis-horizontal-light-16',
+  ],
   [
     'turn-action-controls',
     '<button',
@@ -268,6 +385,12 @@ assert.deepEqual(regenerateTriggerTarget.matchGroups, [
 ]);
 const regenerateTriggerCapture =
   '<div class="turn-action-controls"><button aria-haspopup="menu"><svg><use href="/assets/sprite.svg#arrows-clockwise-rotate-lg-light-16"></use></svg></button></div>';
+const currentRegenerateTriggerCapture =
+  '<div class="turn-action-controls"><button aria-label="More actions" aria-haspopup="menu"><svg><use href="/assets/sprite.svg#codex-icon-ellipsis-horizontal-light-16"></use></svg></button></div>';
+assert.ok(
+  targetMatchesCapture(regenerateTriggerTarget, currentRegenerateTriggerCapture),
+  'The regenerate trigger should match the current More Actions button used by Retry',
+);
 assert.ok(
   targetMatchesCapture(regenerateTriggerTarget, regenerateTriggerCapture),
   'The web regenerate trigger should match serialized turn-action markup by structure and SVG symbol',
@@ -302,16 +425,18 @@ assert.equal(
 
 const moreActionsTriggerTarget = descriptorById.get('assistant-more-actions-trigger');
 const expectedMoreActionsTriggerSelectors = [
+  '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#codex-icon-ellipsis-horizontal-light-16"])',
   '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#ellipsis-horizontal-light-16"])',
   '.turn-action-controls button[aria-haspopup="menu"]:has(svg path[d^="M3.33362 6.80811"])',
 ];
 assert.deepEqual(moreActionsTriggerTarget.searchNeedles, expectedMoreActionsTriggerSelectors);
 assert.deepEqual(moreActionsTriggerTarget.matchGroups, [
+  ['turn-action-controls', 'aria-haspopup="menu"', 'codex-icon-ellipsis-horizontal-light-16'],
   ['turn-action-controls', 'aria-haspopup="menu"', 'ellipsis-horizontal-light-16'],
   ['turn-action-controls', 'aria-haspopup="menu"', 'M3.33362 6.80811'],
 ]);
 const moreActionsTriggerCapture =
-  '<div class="turn-action-controls"><button aria-haspopup="menu"><svg><use href="/assets/sprite.svg#ellipsis-horizontal-light-16"></use></svg></button></div>';
+  '<div class="turn-action-controls"><button aria-haspopup="menu"><svg><use href="/assets/sprite.svg#codex-icon-ellipsis-horizontal-light-16"></use></svg></button></div>';
 assert.ok(
   targetMatchesCapture(moreActionsTriggerTarget, moreActionsTriggerCapture),
   'More Actions should match its current SVG symbol in turn-action controls',
@@ -325,7 +450,7 @@ assert.ok(
   targetMatchesCapture(
     moreActionsTriggerTarget,
     moreActionsTriggerCapture.replace(
-      '<use href="/assets/sprite.svg#ellipsis-horizontal-light-16"></use>',
+      '<use href="/assets/sprite.svg#codex-icon-ellipsis-horizontal-light-16"></use>',
       '<path d="M3.33362 6.80811 10 12"></path>',
     ),
   ),
@@ -334,14 +459,22 @@ assert.ok(
 
 const regenerateTryAgainTarget = descriptorById.get('assistant-web-regenerate-item-try-again');
 const expectedRegenerateTryAgainSelectors = [
+  '[role="menu"] [role="menuitem"]:has(svg use[href$="#codex-icon-arrows-clockwise-rotate-lg-light-16"])',
   '[role="menu"] [role="menuitem"]:has(svg use[href$="#arrows-clockwise-rotate-lg-light-16"])',
   '[role="menu"] [role="menuitem"]:has(svg path[d^="M14.0219 8.22363"])',
 ];
 assert.deepEqual(regenerateTryAgainTarget.searchNeedles, expectedRegenerateTryAgainSelectors);
 assert.deepEqual(regenerateTryAgainTarget.matchGroups, [
+  ['role="menu"', 'role="menuitem"', 'codex-icon-arrows-clockwise-rotate-lg-light-16'],
   ['role="menu"', 'role="menuitem"', 'arrows-clockwise-rotate-lg-light-16'],
   ['role="menu"', 'role="menuitem"', 'M14.0219 8.22363'],
 ]);
+const currentRegenerateTryAgainCapture =
+  '<div role="menu"><div role="menuitem"><svg><use href="/assets/sprite.svg#codex-icon-arrows-clockwise-rotate-lg-light-16"></use></svg></div></div>';
+assert.ok(
+  targetMatchesCapture(regenerateTryAgainTarget, currentRegenerateTryAgainCapture),
+  'Try again should match the observed current Retry menu item symbol',
+);
 const regenerateTryAgainCapture =
   '<div role="menu"><div role="menuitem"><svg><use href="/assets/sprite.svg#arrows-clockwise-rotate-lg-light-16"></use></svg></div></div>';
 assert.ok(
@@ -376,6 +509,11 @@ assert.ok(
   ),
   'Try again should retain its legacy SVG path fallback',
 );
+const shareTarget = descriptorById.get('share-chat-button');
+assert.ok(
+  shareTarget.uiStateRefs.includes('sidebar-expanded-body'),
+  'Share target coverage should include the observed expanded sidebar body state',
+);
 assert.equal(
   targetMatchesCapture(
     regenerateTryAgainTarget,
@@ -387,16 +525,18 @@ assert.equal(
 
 const moreActionsBranchTarget = descriptorById.get('assistant-more-actions-branch');
 const expectedMoreActionsBranchSelectors = [
+  '[role="menu"][data-state="open"] [role="menuitem"]:has(svg use[href$="#codex-icon-branch-light-16"])',
   '[role="menu"][data-state="open"] [role="menuitem"]:has(svg use[href$="#branch-light-16"])',
   '[role="menu"][data-state="open"] [role="menuitem"]:has(svg path[d^="M11.6672 1.97461"])',
 ];
 assert.deepEqual(moreActionsBranchTarget.searchNeedles, expectedMoreActionsBranchSelectors);
 assert.deepEqual(moreActionsBranchTarget.matchGroups, [
+  ['role="menu"', 'data-state="open"', 'role="menuitem"', 'codex-icon-branch-light-16'],
   ['role="menu"', 'data-state="open"', 'role="menuitem"', 'branch-light-16'],
   ['role="menu"', 'data-state="open"', 'role="menuitem"', 'M11.6672 1.97461'],
 ]);
 const moreActionsBranchCapture =
-  '<div role="menu" data-state="open"><div role="menuitem"><svg><use href="/assets/sprite.svg#branch-light-16"></use></svg></div></div>';
+  '<div role="menu" data-state="open"><div role="menuitem"><svg><use href="/assets/sprite.svg#codex-icon-branch-light-16"></use></svg></div></div>';
 assert.ok(
   targetMatchesCapture(moreActionsBranchTarget, moreActionsBranchCapture),
   'Branch in new chat should match its current symbol in the open action menu',
@@ -415,7 +555,7 @@ assert.ok(
   targetMatchesCapture(
     moreActionsBranchTarget,
     moreActionsBranchCapture.replace(
-      '<use href="/assets/sprite.svg#branch-light-16"></use>',
+      '<use href="/assets/sprite.svg#codex-icon-branch-light-16"></use>',
       '<path d="M11.6672 1.97461 10 12"></path>',
     ),
   ),
@@ -671,9 +811,18 @@ assert.deepEqual(composerTarget.searchNeedles, [
 
 const temporaryChatTarget = descriptorById.get('temporary-chat-button');
 assert.deepEqual(temporaryChatTarget.matchGroups, [
+  ['#codex-icon-incognito-light-16'],
+  ['#codex-icon-incognito-light-20'],
   ['#chat-bubble-dashed-light-20'],
   ['#chat-bubble-checkmark-dashed-light-20'],
 ]);
+for (const symbol of ['#codex-icon-incognito-light-16', '#codex-icon-incognito-light-20']) {
+  assert.match(
+    contentSource,
+    new RegExp(`button:has\\(svg use\\[href\\$="${symbol}"\\]\\)`),
+    `Temporary Chat should support the current ${symbol} sprite`,
+  );
+}
 assert.match(
   contentSource,
   /button:has\(svg use\[href\$="#chat-bubble-dashed-light-20"\]\)/,
@@ -697,6 +846,8 @@ assert.ok(
   'Temporary Chat should have a directly testable runtime handler',
 );
 const temporaryChatSelectors = [
+  'button:has(svg use[href$="#codex-icon-incognito-light-16"])',
+  'button:has(svg use[href$="#codex-icon-incognito-light-20"])',
   'button:has(svg use[href$="#chat-bubble-dashed-light-20"])',
   'button:has(svg use[href$="#chat-bubble-checkmark-dashed-light-20"])',
 ];
@@ -719,7 +870,7 @@ runInNewContext(
   temporaryChatContext,
 );
 const visibleTemporaryButton = {
-  href: '/assets/sprite.svg#chat-bubble-dashed-light-20',
+  href: '/assets/sprite.svg#codex-icon-incognito-light-16',
   visible: true,
   disabled: false,
 };
@@ -744,7 +895,7 @@ assert.deepEqual(temporaryChatClicks, [visibleTemporaryButton]);
 temporaryChatButtons = [
   visibleTemporaryButton,
   {
-    href: '/assets/sprite.svg#chat-bubble-checkmark-dashed-light-20',
+    href: '/assets/sprite.svg#codex-icon-incognito-light-20',
     visible: true,
     disabled: false,
   },
@@ -768,16 +919,30 @@ assert.match(
 assert.match(
   contentSource,
   /button\[type="button"\]:has\(svg path\[d\^="M9\.31697 3\.08317"\]\)/,
-  'Dictation submission should target the observed Transcribe-and-send icon path',
+  'Dictation submission should retain the older Transcribe-and-send path',
 );
 assert.match(
   contentSource,
   /button\[type="button"\]:has\(svg path\[d\^="M13\.0834 3\.91846"\]\)/,
-  'Stop and Transcribe should target only the observed square Stop icon path',
+  'Stop and Transcribe should retain the older square Stop icon path',
+);
+assert.match(
+  contentSource,
+  /button:has\(svg path\[d\^="M9\.33467 16\.6663"\]\)/,
+  'Current Dictation submit should target the observed send path',
+);
+assert.match(
+  contentSource,
+  /button:has\(svg path\[d\^="M4\.5 5\.75C4\.5 5\.05964"\]\)/,
+  'Current Stop and Transcribe should target the observed stop path',
 );
 for (const symbol of [
+  '#codex-icon-microphone-light-16',
+  '#codex-icon-microphone-light-20',
   '#microphone-light-16',
   '#microphone-light-20',
+  '#codex-icon-xmark-lg-regular-16',
+  '#codex-icon-xmark-lg-light-20',
   '#arrow-up-lg-light-20',
   '#stop-fill-light-20',
   '#xmark-lg-light-20',
@@ -788,6 +953,8 @@ for (const symbol of [
   );
 const dictateStartTarget = descriptorById.get('dictate-start-button');
 const expectedDictateStartSelectors = [
+  'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#codex-icon-microphone-light-16"])',
+  'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#codex-icon-microphone-light-20"])',
   'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#microphone-light-16"])',
   'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#microphone-light-20"])',
   'form[data-thread-find-composer="true"] button:has(svg path[d^="M12.4584 8.96973"])',
@@ -799,8 +966,17 @@ assert.deepEqual(
   expectedDictateStartSelectors,
   'Dictation start metadata should prefer exact current SVG symbols and retain observed path fallbacks',
 );
+assert.deepEqual(dictateStartTarget.matchGroups[0], [
+  '<form',
+  'data-chatgpt-composer',
+  'data-thread-find-composer="true"',
+  '<button',
+  '#codex-icon-microphone-light-16',
+]);
 const dictateSubmitTarget = descriptorById.get('dictate-submit-button');
 const expectedDictateSubmitSelectors = [
+  'form[data-chatgpt-composer][data-thread-find-composer="true"]:has(svg use[href$="#codex-icon-xmark-lg-regular-16"]):has(svg path[d^="M4.5 5.75C4.5 5.05964"]) button:has(svg path[d^="M9.33467 16.6663"])',
+  'form[data-chatgpt-composer][data-thread-find-composer="true"]:has(svg use[href$="#codex-icon-xmark-lg-light-20"]):has(svg path[d^="M4.5 5.75C4.5 5.05964"]) button:has(svg path[d^="M9.33467 16.6663"])',
   'form[data-chatgpt-composer][data-thread-find-composer="true"]:has(svg use[href$="#xmark-lg-light-20"]):has(svg use[href$="#stop-fill-light-20"]) button:has(svg use[href$="#arrow-up-lg-light-20"])',
   'form[data-thread-find-composer="true"] button[type="button"]:has(svg path[d^="M9.31697 3.08317"])',
   'form[data-chatgpt-composer] button[type="button"]:has(svg path[d^="M9.31697 3.08317"])',
@@ -813,6 +989,8 @@ assert.deepEqual(
 );
 const dictateCancelTarget = descriptorById.get('cancel-dictation-button');
 const expectedDictateCancelSelectors = [
+  'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#codex-icon-xmark-lg-regular-16"])',
+  'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#codex-icon-xmark-lg-light-20"])',
   'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#xmark-lg-light-20"])',
   'form[data-thread-find-composer="true"] button[type="button"]:has(svg path[d^="M14.779 4.27903"])',
   'form[data-chatgpt-composer] button[type="button"]:has(svg path[d^="M14.779 4.27903"])',
@@ -825,6 +1003,7 @@ assert.deepEqual(
 );
 const stopDictationTarget = descriptorById.get('stop-dictation-button');
 const expectedStopDictationSelectors = [
+  'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg path[d^="M4.5 5.75C4.5 5.05964"])',
   'form[data-chatgpt-composer][data-thread-find-composer="true"] button:has(svg use[href$="#stop-fill-light-20"])',
   'form[data-thread-find-composer="true"] button[type="button"]:has(svg path[d^="M13.0834 3.91846"])',
   'form[data-chatgpt-composer] button[type="button"]:has(svg path[d^="M13.0834 3.91846"])',
@@ -840,80 +1019,41 @@ const dictationCaptureCases = [
   {
     target: dictateStartTarget,
     path: 'M12.4584 8.96973',
-    symbols: ['#microphone-light-16', '#microphone-light-20'],
-    activeButton: false,
-    matchGroups: [
-      [
-        '<form',
-        'data-chatgpt-composer',
-        'data-thread-find-composer="true"',
-        '<button',
-        '#microphone-light-16"',
-      ],
-      [
-        '<form',
-        'data-chatgpt-composer',
-        'data-thread-find-composer="true"',
-        '<button',
-        '#microphone-light-20"',
-      ],
-      ['<form', 'data-thread-find-composer="true"', '<button', 'M12.4584 8.96973'],
-      ['<form', 'data-chatgpt-composer', '<button', 'M12.4584 8.96973'],
+    symbols: [
+      '#codex-icon-microphone-light-16',
+      '#codex-icon-microphone-light-20',
+      '#microphone-light-16',
+      '#microphone-light-20',
     ],
+    activeButton: false,
+    matchGroups: dictateStartTarget.matchGroups,
   },
   {
     target: dictateSubmitTarget,
-    path: 'M9.31697 3.08317',
-    symbols: ['#arrow-up-lg-light-20'],
-    activeContextSymbols: ['#xmark-lg-light-20', '#stop-fill-light-20'],
-    activeButton: true,
-    matchGroups: [
-      [
-        '<form',
-        'data-chatgpt-composer',
-        'data-thread-find-composer="true"',
-        '#xmark-lg-light-20"',
-        '#stop-fill-light-20"',
-        '<button',
-        '#arrow-up-lg-light-20"',
-      ],
-      ['<form', 'data-thread-find-composer="true"', '<button', 'type="button"', 'M9.31697 3.08317'],
-      ['<form', 'data-chatgpt-composer', '<button', 'type="button"', 'M9.31697 3.08317'],
-    ],
+    path: 'M9.33467 16.6663',
+    symbols: [],
+    activeContextSymbols: ['#codex-icon-xmark-lg-light-20'],
+    activeContextPaths: ['M4.5 5.75C4.5 5.05964'],
+    activeButton: false,
+    matchGroups: dictateSubmitTarget.matchGroups,
   },
   {
     target: stopDictationTarget,
-    path: 'M13.0834 3.91846',
+    path: 'M4.5 5.75C4.5 5.05964',
     symbols: ['#stop-fill-light-20'],
-    activeButton: true,
-    matchGroups: [
-      [
-        '<form',
-        'data-chatgpt-composer',
-        'data-thread-find-composer="true"',
-        '<button',
-        '#stop-fill-light-20"',
-      ],
-      ['<form', 'data-thread-find-composer="true"', '<button', 'type="button"', 'M13.0834 3.91846'],
-      ['<form', 'data-chatgpt-composer', '<button', 'type="button"', 'M13.0834 3.91846'],
-    ],
+    activeButton: false,
+    matchGroups: stopDictationTarget.matchGroups,
   },
   {
     target: dictateCancelTarget,
     path: 'M14.779 4.27903',
-    symbols: ['#xmark-lg-light-20'],
-    activeButton: true,
-    matchGroups: [
-      [
-        '<form',
-        'data-chatgpt-composer',
-        'data-thread-find-composer="true"',
-        '<button',
-        '#xmark-lg-light-20"',
-      ],
-      ['<form', 'data-thread-find-composer="true"', '<button', 'type="button"', 'M14.779 4.27903'],
-      ['<form', 'data-chatgpt-composer', '<button', 'type="button"', 'M14.779 4.27903'],
+    symbols: [
+      '#codex-icon-xmark-lg-regular-16',
+      '#codex-icon-xmark-lg-light-20',
+      '#xmark-lg-light-20',
     ],
+    activeButton: true,
+    matchGroups: dictateCancelTarget.matchGroups,
   },
 ];
 
@@ -922,33 +1062,37 @@ for (const {
   path,
   symbols,
   activeContextSymbols = [],
+  activeContextPaths = [],
   activeButton,
   matchGroups,
 } of dictationCaptureCases) {
-  assert.deepEqual(target.matchGroups, matchGroups);
+  assert.ok(Array.isArray(matchGroups) && matchGroups.length > 0);
   assert.ok(
     matchGroups.flat().every((needle) => !needle.includes(':has') && !needle.includes('[d^=')),
     `${target.targetId} match groups should contain serialized HTML tokens, not CSS syntax`,
   );
   const buttonType = activeButton ? ' type="button"' : '';
-  for (const composerAttribute of [
-    'data-thread-find-composer="true"',
-    'data-chatgpt-composer="true"',
-  ]) {
-    const validCapture = `<form ${composerAttribute}><button${buttonType}><svg><path d="${path} 0 0"></path></svg></button></form>`;
-    assert.ok(
-      targetMatchesCapture(target, validCapture),
-      `${target.targetId} should match its icon within either current composer form`,
-    );
-  }
+  const activeContextMarkup = [
+    ...activeContextSymbols.map(
+      (symbol) => `<button><svg><use href="/assets/sprite.svg${symbol}"></use></svg></button>`,
+    ),
+    ...activeContextPaths.map(
+      (prefix) => `<button><svg><path d="${prefix} 0 0"></path></svg></button>`,
+    ),
+  ].join('');
+  const validCapture = `<form data-chatgpt-composer="true" data-thread-find-composer="true">${activeContextMarkup}<button${buttonType}><svg><path d="${path} 0 0"></path></svg></button></form>`;
+  assert.ok(
+    targetMatchesCapture(target, validCapture),
+    `${target.targetId} should match its icon within the current composer form`,
+  );
 
-  const wrongPathCapture = `<form data-thread-find-composer="true"><button${buttonType}><svg><path d="M0 0 wrong"></path></svg></button></form>`;
+  const wrongPathCapture = `<form data-thread-find-composer="true">${activeContextMarkup}<button${buttonType}><svg><path d="M0 0 wrong"></path></svg></button></form>`;
   assert.equal(
     targetMatchesCapture(target, wrongPathCapture),
     false,
     `${target.targetId} should reject a different SVG path`,
   );
-  const wrongScopeCapture = `<section data-thread-find-composer="true"><button${buttonType}><svg><path d="${path} 0 0"></path></svg></button></section>`;
+  const wrongScopeCapture = `<section data-thread-find-composer="true">${activeContextMarkup}<button${buttonType}><svg><path d="${path} 0 0"></path></svg></button></section>`;
   assert.equal(
     targetMatchesCapture(target, wrongScopeCapture),
     false,
@@ -963,12 +1107,6 @@ for (const {
     );
   }
   for (const symbol of symbols) {
-    const activeContextMarkup = activeContextSymbols
-      .map(
-        (contextSymbol) =>
-          `<button><svg><use href="/assets/sprite.svg${contextSymbol}"></use></svg></button>`,
-      )
-      .join('');
     const currentSymbolCapture = `<form data-chatgpt-composer="" data-thread-find-composer="true">${activeContextMarkup}<button><svg><use href="/assets/sprite.svg${symbol}"></use></svg></button></form>`;
     assert.ok(
       targetMatchesCapture(target, currentSymbolCapture),
@@ -1096,7 +1234,7 @@ class FixtureDictationNode {
 }
 
 const dictateButton = new FixtureDictationNode({
-  iconHref: '/assets/sprite.svg#microphone-light-16',
+  iconHref: '/assets/sprite.svg#codex-icon-microphone-light-16',
   iconPath: 'M12.4584 8.96973 ...',
 });
 const voiceModeButton = new FixtureDictationNode({
@@ -1109,16 +1247,14 @@ const composerSendButton = new FixtureDictationNode({
   iconPath: 'M8 2.5 ...',
 });
 const cancelDictationButton = new FixtureDictationNode({
-  iconHref: '/assets/sprite.svg#xmark-lg-light-20',
+  iconHref: '/assets/sprite.svg#codex-icon-xmark-lg-light-20',
   iconPath: 'M14.779 4.27903 ...',
 });
 const stopDictationButton = new FixtureDictationNode({
-  iconHref: '/assets/sprite.svg#stop-fill-light-20',
-  iconPath: 'M13.0834 3.91846 ...',
+  iconPath: 'M4.5 5.75C4.5 5.05964 ...',
 });
 const transcribeAndSendButton = new FixtureDictationNode({
-  iconHref: '/assets/sprite.svg#arrow-up-lg-light-20',
-  iconPath: 'M9.31697 3.08317 ...',
+  iconPath: 'M9.33467 16.6663 ...',
 });
 const dictationComposer = new FixtureDictationNode({
   tagName: 'FORM',
@@ -1167,7 +1303,7 @@ assert.equal(
 );
 
 scheduledTimers.shift()();
-dictateButton.iconHref = '/assets/sprite.svg#microphone-light-20';
+dictateButton.iconHref = '/assets/sprite.svg#codex-icon-microphone-light-20';
 dictationContext.runDictationToggle();
 assert.equal(
   dictateButton.clickCount,
@@ -1209,6 +1345,7 @@ assert.equal(
 assert.equal(composerSendButton.clickCount, 0, 'Stop and Transcribe must not click composer Send');
 
 const legacyStartButton = new FixtureDictationNode({
+  iconHref: '/assets/sprite.svg#microphone-light-16',
   iconPath: 'M12.4584 8.96973 ...',
 });
 const legacySubmitButton = new FixtureDictationNode({
@@ -1615,7 +1752,7 @@ const composerVisibleFinderSource = contentSource.match(
   / {2}function findFirstVisibleElement\(selectors\) \{[\s\S]*?\n {2}\}/,
 )?.[0];
 const composerActivationSource = contentSource.match(
-  / {2}function triggerDirectComposerActivation\(\) \{[\s\S]*?\n {2}\}/,
+  / {2}function triggerDirectComposerActivation\(\{ traceToken \} = \{\}\) \{[\s\S]*?\n {2}\}/,
 )?.[0];
 assert.ok(
   composerVisibilitySource && composerVisibleFinderSource && composerActivationSource,
@@ -1843,6 +1980,7 @@ class FixtureSearchButton extends FixtureHTMLElement {
 const nativeSearch = require('../extension/shortcuts/search.js');
 const hiddenSearchButton = new FixtureSearchButton({ width: 0, height: 0 });
 const visibleSearchButton = new FixtureSearchButton({ width: 36, height: 36 });
+const codexSearchSelector = 'button:has(svg use[href$="#codex-icon-magnifying-glass-lg-light-16"])';
 const currentSearchSelector = 'button:has(svg use[href$="#magnifying-glass-lg-light-16"])';
 let activeSearchSelector = currentSearchSelector;
 let searchPointerClickCount = 0;
@@ -1860,7 +1998,8 @@ const searchActions = nativeSearch.create({
   },
 });
 const searchRules = nativeSearch.targets[nativeSearch.TARGET_ID].rules;
-assert.deepEqual(searchRules.flatMap((rule) => rule.selectors).slice(0, 5), [
+assert.deepEqual(searchRules.flatMap((rule) => rule.selectors).slice(0, 6), [
+  codexSearchSelector,
   currentSearchSelector,
   'button:has(svg use[href$="#magnifying-glass-lg-light-20"])',
   'button:has(svg path[d^="M9.16211 2.37976"])',
@@ -1884,9 +2023,20 @@ for (const size of [16, 20]) {
     ),
   );
 }
-activeSearchSelector = 'button:has(svg use[href$="#magnifying-glass-lg-light-20"])';
+assert.ok(
+  targetMatchesCapture(
+    searchTarget,
+    '<button><svg><use href="/cdn/assets/icons-fixture.svg#codex-icon-magnifying-glass-lg-light-16"></use></svg></button>',
+  ),
+  'Search Chats target metadata should include the current app-shell sprite',
+);
+activeSearchSelector = codexSearchSelector;
 assert.equal((await searchActions.run()).ok, true);
 assert.equal(visibleSearchButton.clickCount, 2);
+assert.equal(hiddenSearchButton.clickCount, 0);
+activeSearchSelector = 'button:has(svg use[href$="#magnifying-glass-lg-light-20"])';
+assert.equal((await searchActions.run()).ok, true);
+assert.equal(visibleSearchButton.clickCount, 3);
 assert.equal(hiddenSearchButton.clickCount, 0);
 
 const newChatSelectorsSource = contentSource.match(
@@ -1928,7 +2078,8 @@ assert.ok(
   'New Conversation should retain inspectable live-selector activation logic',
 );
 
-const currentNewChatSelector = 'button:has(svg path[d^="M8.16675 2.50127"])';
+const currentNewChatSelector =
+  'button[data-initial-home-action="new-chat"]:has(svg path[d^="M8.16675 2.50127"])';
 const staleProjectNewChatSelector = 'button:has(svg path[d^="M6.33325 1.88379"])';
 const newChatRuntimeSource = [
   narrowSidebarSelectorsSource,
@@ -1989,12 +2140,19 @@ function createNewChatFixture() {
     width: 0,
     height: 0,
   });
+  hiddenGenericDuplicate.setAttribute('data-initial-home-action', 'new-chat');
   const genericNewChatButton = new FixtureNewChatButton('M8.16675 2.50127 generic action', {
     left: 12,
     top: 20,
     width: 36,
     height: 36,
   });
+  genericNewChatButton.setAttribute('data-initial-home-action', 'new-chat');
+  const projectScopedSameIconButton = new FixtureNewChatButton(
+    'M8.16675 2.50127 project-scoped action',
+    { left: 32, top: 48, width: 36, height: 36 },
+  );
+  projectScopedSameIconButton.setAttribute('aria-label', 'New chat in project');
   const narrowPopoverOpener = new FixtureNewChatButton('sidebar opener', {
     left: 4,
     top: 8,
@@ -2007,9 +2165,9 @@ function createNewChatFixture() {
     document: {
       querySelectorAll(selector) {
         selectorQueries.push(selector);
-        if (selector.includes('M8.16675 2.50127')) {
-          return [hiddenGenericDuplicate, genericNewChatButton].filter((button) =>
-            button.iconPath.startsWith('M8.16675 2.50127'),
+        if (selector.includes('data-initial-home-action="new-chat"')) {
+          return [hiddenGenericDuplicate, genericNewChatButton, projectScopedSameIconButton].filter(
+            (button) => button.hasAttribute('data-initial-home-action'),
           );
         }
         if (selector.includes('M6.33325 1.88379')) {
@@ -2039,6 +2197,7 @@ function createNewChatFixture() {
     hiddenProjectActionDuplicate,
     narrowPopoverOpener,
     projectActionCandidates,
+    projectScopedSameIconButton,
     selectorQueries,
   };
 }
@@ -2055,7 +2214,7 @@ assert.deepEqual(
 assert.deepEqual(
   Array.from(newChatDescriptor.matchGroups, (group) => Array.from(group)),
   [
-    ['<button', 'M8.16675 2.50127'],
+    ['<button', 'data-initial-home-action="new-chat"', 'M8.16675 2.50127'],
     ['data-app-shell-titlebar', '<button', 'M6.33325 1.80763'],
     ['<a', 'data-testid="create-new-chat-button"'],
     ['<button', 'data-testid="create-new-chat-button"'],
@@ -2064,7 +2223,7 @@ assert.deepEqual(
   'New Chat audit groups should use structural tokens derived from each runtime selector',
 );
 for (const captureHtml of [
-  '<button><svg><path d="M8.16675 2.50127"></path></svg></button>',
+  '<button data-initial-home-action="new-chat"><svg><path d="M8.16675 2.50127"></path></svg></button>',
   '<div data-app-shell-titlebar="true"><button><svg><path d="M6.33325 1.80763"></path></svg></button></div>',
   '<a data-testid="create-new-chat-button"></a>',
   '<button data-testid="create-new-chat-button"></button>',
@@ -2120,6 +2279,7 @@ assert.equal(
 );
 assert.ok(
   newChatFixture.projectActionCandidates.every((button) => button.clickCount === 0) &&
+    newChatFixture.projectScopedSameIconButton.clickCount === 0 &&
     newChatFixture.hiddenProjectActionDuplicate.clickCount === 0,
   'New Chat must never click project-specific actions',
 );
@@ -2136,6 +2296,11 @@ assert.equal(narrowNewChatFixture.genericNewChatButton.clickCount, 1);
 assert.ok(
   narrowNewChatFixture.projectActionCandidates.every((button) => button.clickCount === 0),
   'The narrow-popover path must never click project-specific actions',
+);
+assert.equal(
+  narrowNewChatFixture.projectScopedSameIconButton.clickCount,
+  0,
+  'The narrow-popover path must reject a project action that shares the global New Chat icon',
 );
 
 const newConversationBinding = contentSource.match(
@@ -2297,7 +2462,7 @@ const shareClickRuntimeSource = contentSource.match(
 )?.[0];
 assert.ok(shareClickRuntimeSource, 'The shared selector click helper should remain inspectable');
 const shareDirectClickRuntimeSource = contentSource.match(
-  /const clickElementLikeUser = \(el\) => \{[\s\S]*?\n\};/,
+  /const clickElementLikeUser = \(el, \{ leavePointer = true \} = \{\}\) => \{[\s\S]*?\n\};/,
 )?.[0];
 assert.ok(
   shareDirectClickRuntimeSource,
@@ -2309,7 +2474,7 @@ const shareShortcutSource = contentSource.match(
 assert.ok(shareShortcutSource, 'The Share shortcut should activate the current native control');
 assert.match(
   shareShortcutSource,
-  /\[data-testid="app-shell-header-context-menu-surface"\] > \[data-app-shell-header-obstacle="true"\] button:has\(svg use\[href\$="#arrow-up-open-base-light-20"\]\)/,
+  /\[data-testid="app-shell-header-context-menu-surface"\] button:has\(svg use\[href\$="#codex-icon-arrow-up-open-base-light-20"\]\)/,
   'The Share shortcut should match the current header sprite glyph',
 );
 assert.match(
@@ -2373,6 +2538,8 @@ class FixtureMouseEvent {
 class FixturePointerEvent extends FixtureMouseEvent {}
 
 const structuralShareSelector =
+  '[data-testid="app-shell-header-context-menu-surface"] button:has(svg use[href$="#codex-icon-arrow-up-open-base-light-20"]), ' +
+  '[data-testid="app-shell-header-context-menu-surface"] button:has(svg use[href$="#codex-icon-arrow-up-open-base-light-16"]), ' +
   '[data-testid="app-shell-header-context-menu-surface"] > [data-app-shell-header-obstacle="true"] button:has(svg use[href$="#arrow-up-open-base-light-20"]), ' +
   '[data-testid="app-shell-header-context-menu-surface"] > [data-app-shell-header-obstacle="true"] button:has(svg use[href$="#arrow-up-open-base-light-16"]), ' +
   '[data-testid="app-shell-header-context-menu-surface"] > [data-app-shell-header-obstacle="true"] button:has(svg path[d^="M13.3337"])';

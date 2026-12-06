@@ -20,6 +20,7 @@
   });
   const pathFragments = ['M9.16211 2.37976', 'M7.32849 1.91016'];
   const rules = [
+    spriteRule('current-codex-search-sprite', ['#codex-icon-magnifying-glass-lg-light-16']),
     spriteRule('named-search-sprites', [
       '#magnifying-glass-lg-light-16',
       '#magnifying-glass-lg-light-20',
@@ -185,6 +186,31 @@
       return click(element) === true;
     }
 
+    function recordTrace(traceToken, phase, data) {
+      if (!traceToken) return;
+      try {
+        globalThis.__cgcspShortcutSeamTrace?.record?.(traceToken, phase, data);
+      } catch {}
+    }
+
+    function watchTraceOutcome(traceToken, kind) {
+      if (!traceToken) return false;
+      try {
+        return globalThis.__cgcspShortcutSeamTrace?.watchOutcome?.(traceToken, kind) === true;
+      } catch {}
+      return false;
+    }
+
+    function recordResolver(traceToken, diagnostic) {
+      recordTrace(traceToken, 'resolver', {
+        status: diagnostic.status,
+        reason: diagnostic.reason,
+        matchingRule: diagnostic.matchingRule,
+        candidateCount: diagnostic.candidateCount,
+        eligibleCount: diagnostic.eligibleCount,
+      });
+    }
+
     function waitForTarget({ root, timeoutMs, signal }) {
       return new Promise((resolve) => {
         let observer;
@@ -248,26 +274,51 @@
       });
     }
 
-    async function run({ root = document, timeoutMs = 800, signal } = {}) {
+    async function run({ root = document, timeoutMs = 800, signal, traceToken } = {}) {
       let result = inspect(TARGET_ID, { root });
-      if (signal?.aborted)
+      recordResolver(traceToken, result.diagnostic);
+      if (signal?.aborted) {
+        recordTrace(traceToken, 'outcome', { status: 'failure', reason: 'action-cancelled' });
         return {
           ok: false,
           status: 'cancelled',
           diagnostic: { ...result.diagnostic, status: 'unavailable', reason: 'cancelled' },
         };
+      }
       try {
         if (result.diagnostic.status === 'needs-state') {
           const opener = result.preparationElement;
-          if (opener.getAttribute('aria-expanded') !== 'true' && !activate(opener))
+          if (opener.getAttribute('aria-expanded') !== 'true') {
+            recordTrace(traceToken, 'method', { method: 'click', stage: 'sidebar-preparation' });
+            const opened = activate(opener);
+            recordTrace(traceToken, 'method-result', { method: 'click', returned: opened });
+            if (!opened) {
+              recordTrace(traceToken, 'outcome', {
+                status: 'failure',
+                reason: 'activation-failed',
+              });
+              return { ok: false, status: 'activation-failed', diagnostic: result.diagnostic };
+            }
+          }
+          if (signal?.aborted) {
+            recordTrace(traceToken, 'outcome', { status: 'failure', reason: 'action-cancelled' });
             return { ok: false, status: 'activation-failed', diagnostic: result.diagnostic };
+          }
           result = await waitForTarget({
             root,
             timeoutMs: Math.max(0, Math.min(timeoutMs, 2000)),
             signal,
           });
+          recordResolver(traceToken, result.diagnostic);
         }
-        if (result.diagnostic.status !== 'ready')
+        if (result.diagnostic.status !== 'ready') {
+          recordTrace(traceToken, 'outcome', {
+            status: 'failure',
+            reason:
+              result.diagnostic.reason === 'cancelled'
+                ? 'action-cancelled'
+                : 'resolver-unavailable',
+          });
           return {
             ok: false,
             status:
@@ -278,13 +329,23 @@
                   : result.diagnostic.status,
             diagnostic: result.diagnostic,
           };
+        }
+        const watchStarted = watchTraceOutcome(traceToken, 'search-dialog-new');
+        recordTrace(traceToken, 'method', { method: 'click', stage: 'search-target' });
         const ok = activate(result.element);
+        recordTrace(traceToken, 'method-result', { method: 'click', returned: ok });
+        if (!watchStarted && traceToken)
+          recordTrace(traceToken, 'outcome', {
+            status: 'unobserved',
+            reason: 'observer-unavailable',
+          });
         return {
           ok,
           status: ok ? 'activated' : 'activation-failed',
           diagnostic: result.diagnostic,
         };
       } catch {
+        recordTrace(traceToken, 'outcome', { status: 'failure', reason: 'activation-failed' });
         return {
           ok: false,
           status: 'activation-failed',
