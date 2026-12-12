@@ -56,6 +56,8 @@ assert.deepEqual(threadBottomTarget.matchGroups, [
   ['thread-scroll-container'],
   ['id="thread-bottom"'],
   ['id="thread-bottom-container"'],
+  ['data-audit-thread-scroll-root="conversation"'],
+  ['data-audit-thread-scroll-root="document"'],
 ]);
 assert.equal(threadBottomTarget.kind, 'selector-list');
 assert.equal(
@@ -96,8 +98,20 @@ for (const unrelatedCapture of [
 }
 
 class SyntheticElement {
-  constructor({ id = '', className = '', style = {}, width = 0, height = 0, text = '' } = {}) {
+  constructor({
+    id = '',
+    className = '',
+    tagName = 'div',
+    style = {},
+    width = 0,
+    height = 0,
+    scrollHeight = 0,
+    clientHeight = 0,
+    parentElement = null,
+    text = '',
+  } = {}) {
     this.isConnected = true;
+    this.tagName = tagName;
     this.style = {
       display: 'block',
       visibility: 'visible',
@@ -105,6 +119,9 @@ class SyntheticElement {
       ...style,
     };
     this.rect = { width, height };
+    this.scrollHeight = scrollHeight;
+    this.clientHeight = clientHeight;
+    this.parentElement = parentElement;
     this.text = text;
     this.attributes = [];
     if (id) this.setAttribute('id', id);
@@ -113,6 +130,13 @@ class SyntheticElement {
 
   getBoundingClientRect() {
     return this.rect;
+  }
+
+  contains(node) {
+    for (let current = node; current; current = current.parentElement) {
+      if (current === this) return true;
+    }
+    return false;
   }
 
   getAttribute(name) {
@@ -135,8 +159,12 @@ class SyntheticElement {
     const clone = Object.create(SyntheticElement.prototype);
     Object.assign(clone, {
       isConnected: this.isConnected,
+      tagName: this.tagName,
       style: { ...this.style },
       rect: { ...this.rect },
+      scrollHeight: this.scrollHeight,
+      clientHeight: this.clientHeight,
+      parentElement: this.parentElement,
       text: '',
       attributes: this.attributes.map((attribute) => ({ ...attribute })),
     });
@@ -145,19 +173,38 @@ class SyntheticElement {
 
   get outerHTML() {
     const attributes = this.attributes.map(({ name, value }) => ` ${name}="${value}"`).join('');
-    return `<div${attributes}>${this.text}</div>`;
+    const tagName = String(this.tagName || 'div').toLowerCase();
+    return `<${tagName}${attributes}>${this.text}</${tagName}>`;
   }
 }
 
-function makeSyntheticDocument({ roots = [], boundaries = [] } = {}) {
+function makeSyntheticDocument({
+  roots = [],
+  boundaries = [],
+  messages = [],
+  pageRoot = null,
+} = {}) {
   return {
+    documentElement: pageRoot,
+    scrollingElement: pageRoot,
     defaultView: {
       HTMLElement: SyntheticElement,
+      innerWidth: 1280,
+      innerHeight: 800,
       getComputedStyle: (element) => element.style,
     },
     querySelectorAll(selector) {
       if (selector === '.thread-scroll-container') return roots;
       if (selector === '#thread-bottom, #thread-bottom-container') return boundaries;
+      if (
+        selector.startsWith('[data-message-author-role=') ||
+        selector.startsWith('[data-user-message-bubble=') ||
+        selector.startsWith('[data-testid^=') ||
+        selector.startsWith('[data-chatgpt-search-unit-key') ||
+        selector.startsWith('[data-chatgpt-selection-message-id')
+      ) {
+        return messages;
+      }
       throw new Error(`Unexpected synthetic selector: ${selector}`);
     },
   };
@@ -193,6 +240,17 @@ assert.equal(
   false,
   'the native scroll-root capture should omit unrelated attributes and children',
 );
+const pointerDisabledRoot = new SyntheticElement({
+  className: 'thread-scroll-container',
+  style: { pointerEvents: 'none' },
+  width: 600,
+  height: 800,
+});
+assert.equal(
+  captureRenderedThreadBottomBoundary(makeSyntheticDocument({ roots: [pointerDisabledRoot] })),
+  '<div class="thread-scroll-container"></div>',
+  'a rendered scroll root remains capturable when pointer hit testing is disabled',
+);
 assert.equal(
   captureRenderedThreadBottomBoundary(makeSyntheticDocument({ roots: [hiddenFirstRoot] })),
   '',
@@ -210,6 +268,34 @@ const legacyBoundaryCapture = captureRenderedThreadBottomBoundary(
 );
 assert.equal(legacyBoundaryCapture, '<div id="thread-bottom-container"></div>');
 assert.ok(targetMatchesCapture(threadBottomTarget, legacyBoundaryCapture));
+
+const documentScrollRoot = new SyntheticElement({
+  tagName: 'html',
+  className: 'fixture-private-root-class',
+  width: 1280,
+  height: 800,
+  scrollHeight: 1600,
+  clientHeight: 800,
+});
+const visibleAuditMessage = new SyntheticElement({
+  width: 500,
+  height: 50,
+  parentElement: documentScrollRoot,
+  text: 'fixture-private conversation text',
+});
+const documentRootCapture = captureRenderedThreadBottomBoundary(
+  makeSyntheticDocument({ pageRoot: documentScrollRoot, messages: [visibleAuditMessage] }),
+);
+assert.equal(documentRootCapture, '<html data-audit-thread-scroll-root="document"></html>');
+assert.ok(
+  targetMatchesCapture(threadBottomTarget, documentRootCapture),
+  'a scrollable document root should satisfy the conversation scroll-root target',
+);
+assert.doesNotMatch(
+  documentRootCapture,
+  /fixture-private|conversation text/,
+  'the document scroll-root marker must omit attributes and page content',
+);
 
 const sidebarToggleTarget = descriptorById.get('native-sidebar-toggle-control');
 const sidebarHomePeekTarget = descriptorById.get('native-sidebar-home-peek-control');
@@ -347,7 +433,6 @@ const currentTargetTokens = {
   'dictate-submit-button': '#arrow-up-lg-light-20',
   'stop-dictation-button': '#stop-fill-light-20',
   'cancel-dictation-button': '#xmark-lg-light-20',
-  'new-gpt-conversation-item': '#compose',
 };
 
 for (const [targetId, token] of Object.entries(currentTargetTokens)) {

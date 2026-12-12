@@ -17,6 +17,7 @@ const disabled = [
   'shortcutKeyPreviousThread',
   'shortcutKeyNextThread',
   'shortcutKeyRegenerateAskToChangeResponse',
+  'shortcutKeyNewGptConversation',
 ];
 let optionsConfig;
 function OptionsSync(config) {
@@ -46,6 +47,7 @@ for (const values of [
     shortcutKeyPreviousThread: values[0],
     shortcutKeyNextThread: values[1],
     shortcutKeyRegenerateAskToChangeResponse: 'KeyR',
+    shortcutKeyNewGptConversation: 'KeyG',
     shortcutKeySearchWeb: 'KeyJ',
     modelPickerKeyCodesLegacy: ['F1', 'Digit2'],
     unrelatedCloudBackup: 'keep',
@@ -116,6 +118,7 @@ const analyticsContext = vm.createContext({
               shortcuts: {
                 shortcutKeyPreviousThread: 4,
                 shortcutKeyNextThread: 3,
+                shortcutKeyNewGptConversation: 5,
                 shortcutKeyNewConversation: 2,
               },
               totalShortcutUses: 9,
@@ -168,4 +171,4 @@ assert.equal(Object.hasOwn(report.settingsSummary, 's_previous_thread'), false);
 assert.equal(Object.hasOwn(report.settingsSummary, 's_next_thread'), false);
 assert.equal(Object.hasOwn(report.usageSummary, 'u_previous_thread'), false);
 assert.equal(Object.hasOwn(report.usageSummary, 'u_next_thread'), false);
-console.log('Disabled response shortcuts are removed from storage and historical report surfaces.');
+console.log('Retired shortcuts are removed from storage and historical report surfaces.');

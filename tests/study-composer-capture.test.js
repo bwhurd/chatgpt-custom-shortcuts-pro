@@ -197,7 +197,7 @@ test('Study capture accepts the observed mention-list overlay and exact Study gl
   }
 });
 
-test('Study capture requires an open Plus control and accepts the unique portaled Study row', async () => {
+test('Study capture accepts a unique verified row when Plus drops its open-state marker', async () => {
   const core = await coreModule;
   const { exports } = await core.loadDevScrapeWideContract();
   const definition = exports.DUMP_REGISTRY.find(
@@ -218,7 +218,7 @@ test('Study capture requires an open Plus control and accepts the unique portale
 
   assert.equal(
     (await capture(makeStudyDocument({ glyph: '#book-open-light-16', plusOpen: false }))).status,
-    'failed',
+    'captured',
   );
   assert.equal(
     (await capture(makeStudyDocument({ glyph: '#book-open-light-16', overlay: 'unrelated' })))

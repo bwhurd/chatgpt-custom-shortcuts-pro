@@ -602,13 +602,17 @@ const stopAndTranscribeDictationAction = shortcutActionMetadata.SHORTCUT_ACTIONS
 assert.equal(stopAndTranscribeDictationAction.validationMode, 'manual-only');
 assert.equal(stopAndTranscribeDictationAction.activationProbe.mode, 'manual-only');
 
-const newGptProbeState = scrapeStateRegistry.find(
-  (entry) => entry.stateId === 'probe-new-gpt-conversation',
+assert.equal(
+  scrapeStateRegistry.some((entry) => entry.stateId === 'probe-new-gpt-conversation'),
+  false,
+  'the retired GPT shortcut has no target capture state',
 );
-assert.deepEqual(
-  newGptProbeState.steps.map((step) => step.type),
-  ['open-gpt-menu'],
-  'the GPT target state should open only the existing GPT menu on its fixture',
+assert.equal(
+  shortcutActionMetadata.SHORTCUT_ACTIONS.some(
+    (row) => row.actionId === 'shortcutKeyNewGptConversation',
+  ),
+  false,
+  'the retired GPT shortcut is absent from the canonical inventory',
 );
 const newConversationAction = shortcutActionMetadata.SHORTCUT_ACTIONS.find(
   (row) => row.actionId === 'shortcutKeyNewConversation',

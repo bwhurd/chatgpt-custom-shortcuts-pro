@@ -502,10 +502,20 @@ test('temp-repo CLI refuses the current incomplete contract and exercises a labe
       uncapturedProbeTargets.length,
     );
     assert.equal(
-      currentEvidence.currentPageValidation.targetSummary.passed,
-      currentEvidence.inventory.targets.length - uncapturedProbeTargets.length,
+      shortcutsById.get('shortcutKeyToggleComposerExpansion')?.validationMode,
+      'manual-only',
     );
-    assert.equal(currentEvidence.currentPageValidation.targetSummary.outOfScope, 0);
+    assert.equal(
+      currentEvidence.checkReport.targetRows.find(
+        (target) => target.targetId === 'composer-expand-toggle',
+      )?.status,
+      'no-scrape-coverage',
+    );
+    assert.equal(
+      currentEvidence.currentPageValidation.targetSummary.passed,
+      currentEvidence.inventory.targets.length - uncapturedProbeTargets.length - 1,
+    );
+    assert.equal(currentEvidence.currentPageValidation.targetSummary.outOfScope, 1);
     assert.equal(
       currentEvidence.checkReport.summary.shortcuts.total,
       currentEvidence.inventory.shortcuts.length,

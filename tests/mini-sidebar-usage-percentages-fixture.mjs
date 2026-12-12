@@ -315,6 +315,58 @@ try {
   assert.ok(Math.abs(scaledMetrics.restored.buttonGap - 14) < 0.5);
   assert.equal(scaledMetrics.rootZoomRestored, true);
 
+  await page.locator('#app-shell-sidebar').evaluate((sidebar) => {
+    sidebar.style.width = '280px';
+    const hiddenRailMeter = sidebar.querySelector('#usage-positioner').cloneNode(true);
+    hiddenRailMeter.id = 'hidden-rail-meter';
+    hiddenRailMeter.querySelector('button').id = 'hidden-usage';
+    hiddenRailMeter.hidden = true;
+    const footer = document.createElement('div');
+    footer.id = 'sidebar-footer';
+    footer.style.cssText = 'position: absolute; right: 8px; bottom: 8px';
+    sidebar.appendChild(footer);
+    footer.appendChild(sidebar.querySelector('#usage-positioner'));
+    sidebar.querySelector('#fixture-rail').appendChild(hiddenRailMeter);
+  });
+  for (const [zoom, expectedGap] of [
+    ['100%', 20],
+    ['125%', 25],
+  ]) {
+    const beside = await page.evaluate(async (scale) => {
+      document.documentElement.style.zoom = scale;
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const label = document.querySelector('#csp-mini-sidebar-usage-percentages');
+      const icon = document.querySelector('#usage svg').getBoundingClientRect();
+      const box = label.getBoundingClientRect();
+      const [top, bottom] = [...label.children].map((row) => row.getBoundingClientRect());
+      return {
+        rowGaps: [icon.left - top.right, icon.left - bottom.right],
+        verticalGap: bottom.top - top.bottom,
+        centerOffset: (box.top + box.bottom - icon.top - icon.bottom) / 2,
+      };
+    }, zoom);
+    for (const gap of beside.rowGaps) assert.ok(Math.abs(gap - expectedGap) < 0.75);
+    assert.ok(Math.abs(beside.verticalGap - 6 * (expectedGap / 20)) < 0.5);
+    assert.ok(Math.abs(beside.centerOffset) < 0.75);
+  }
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '';
+    document.querySelector('#app-shell-sidebar').style.width = '';
+    document.querySelector('#hidden-rail-meter').remove();
+    const footer = document.querySelector('#sidebar-footer');
+    document.querySelector('#fixture-rail').appendChild(footer.querySelector('#usage-positioner'));
+    footer.remove();
+    window.dispatchEvent(new Event('resize'));
+  });
+  await settleDomWork(page);
+  assert.equal(
+    await page
+      .locator('#csp-mini-sidebar-usage-percentages')
+      .evaluate((label) => label.style.alignItems),
+    'flex-start',
+  );
+
   await page.evaluate(() => {
     document.documentElement.style.setProperty('--color-text-tertiary', 'rgb(90, 90, 90)');
     document.querySelector('#usage').style.opacity = '0.35';

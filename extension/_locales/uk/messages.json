@@ -65,6 +65,15 @@
   "label_focus_input": {
     "message": "Фокус на полі введення"
   },
+  "label_auto_expand_composer": {
+    "message": "Автоматично розгортати поле введення"
+  },
+  "tt_auto_expand_composer": {
+    "message": "Розгортає поле введення, коли воно у фокусі й доступне розгортання. Клацніть поза полем, щоб згорнути його."
+  },
+  "label_toggle_composer_expansion": {
+    "message": "Розгорнути або згорнути поле введення"
+  },
   "label_toggle_sidebar": {
     "message": "Перемкнути бічну панель"
   },
@@ -445,12 +454,6 @@
   },
   "btn_reset_defaults": {
     "message": "Скинути"
-  },
-  "label_NewGptConversation": {
-    "message": "Нова розмова з вашим GPT"
-  },
-  "tt_NewGptConversation": {
-    "message": "Почніть нову розмову з вашим власним GPT, без повернення до основної моделі ChatGPT."
   },
   "section_switch_models": {
     "message": "Змінити модель"

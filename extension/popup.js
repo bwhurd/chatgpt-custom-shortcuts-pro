@@ -588,13 +588,6 @@ const ensureIntegratedUtilityShortcutDefaults = (catalog, profile) => {
   while (next.length < MODEL_PICKER_MAX_SLOTS) next.push('');
   let changed = false;
   if (
-    catalog.integratedSpeedMenu === true &&
-    (!next[13] || next[13] === 'Digit0')
-  ) {
-    next[13] = 'Digit6';
-    changed = true;
-  }
-  if (
     catalog.integratedResetAvailable === true &&
     (!next[14] || next[14] === 'Digit0')
   ) {
@@ -2746,6 +2739,7 @@ document.addEventListener('DOMContentLoaded', () => {
     disableCopyAfterSelectCheckbox: false,
     fadeSlimSidebarEnabled: false,
     showMiniSidebarUsagePercentagesEnabled: false,
+    autoExpandComposerEnabled: false,
     selectThenCopyAllMessagesBothUserAndChatGpt: true,
     selectThenCopyAllMessagesOnlyAssistant: false,
     selectThenCopyAllMessagesOnlyUser: false,
@@ -2777,11 +2771,12 @@ document.addEventListener('DOMContentLoaded', () => {
     copyCodeUserSeparator: '\n\n--- --- ---\n\n',
     shortcutKeyNewConversation: 'KeyN',
     shortcutKeyNewConversationInNewTab: NBSP,
-    shortcutKeyToggleChatWork: 'Digit5',
+    shortcutKeyToggleChatWork: 'KeyW',
     shortcutKeySearchConversationHistory: 'Comma',
     shortcutKeyClickNativeScrollToBottom: 'KeyZ',
     shortcutKeyToggleSidebar: 'KeyS',
-    shortcutKeyActivateInput: 'KeyW',
+    shortcutKeyActivateInput: NBSP,
+    shortcutKeyToggleComposerExpansion: NBSP,
     shortcutKeySearchWeb: 'KeyQ',
     shortcutKeyScrollToTop: 'KeyT',
     selectThenCopy: 'KeyX',
@@ -2805,7 +2800,6 @@ document.addEventListener('DOMContentLoaded', () => {
     shortcutKeyThinkingHeavy: NBSP,
     shortcutKeyProStandard: NBSP,
     shortcutKeyProExtended: NBSP,
-    shortcutKeyNewGptConversation: NBSP,
 
     // Other options
 

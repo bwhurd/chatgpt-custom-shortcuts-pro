@@ -26,6 +26,12 @@ This is the durable architecture reference for the shared shortcut and model-pic
 
 ## Fast keyboard audit
 
+### Retiring a shortcut
+
+- Remove retired shortcuts from popup inputs, shared settings defaults/schema, runtime action maps, shortcut metadata, analytics defaults, locale strings, and fast/live audit inventories.
+- Clear existing assignments during both the install/update lifecycle and content/popup settings bootstrap so saved keys cannot reappear in the overlay or exported settings.
+- Remove the shortcut's probe-only state and obsolete target selectors with the action. Preserve a regression proving the action is absent while its saved assignment cleanup remains.
+
 Search, composer focus and Study are passive browser/CommonJS modules under `extension/shortcuts/`. `content.js` composes their dependencies once and retains the existing keyboard, IME, AltGraph and modifier gates. Compatibility globals delegate to the same instances. Other actions and generic composer-tool primitives remain in content.js; this does not require a bundler or an all-action registry migration.
 
 Search resolves and clicks the native magnifying-glass control, including bounded narrow-sidebar preparation. Composer focus prefers the active editor/form, refuses unresolved ambiguity, and puts the caret at the end without replacing the draft. Study alone owns its temporary query and bounded wait; on failure it restores the previous markup only while the inserted draft is unchanged. The shared helper still owns native footer/inline tool removal, with the resolved composer supplied explicitly. An in-flight guard prevents overlapping Study preparation.
@@ -99,7 +105,7 @@ Important invariant:
 - the popup and overlay read the requested profile array directly at each action's persisted `slot`
 - edits, clears, and resets write only the selected profile; they never modify the other profile
 - pristine effort-row positions use `F1` through `F5`; pristine model and visible Model Toggles positions use sequential digits
-- both profiles render shared `shortcutKeyToggleChatWork` as the first item in a third `Model Toggles` group; it is a normal shortcut setting, not an entry in either model-picker array
+- both profiles render shared `shortcutKeyToggleChatWork` as the first item in `Model Toggles`. Its default is Alt+W. Focus Input remains configurable and defaults to an empty binding.
 - the Work profile additionally renders `Toggle Speed` when its Speed submenu is present; Chat renders only the shared Chat/Work toggle in that group
 - the retired `Reset to default` slot remains storage-compatible but is rendered or activated only when a scrape explicitly records `pillResetAvailable: true`; missing or false capability data must not invent the row
 - every shipped locale supplies translated `Work Models` and `Chat Models` labels of at most 15 Unicode characters
@@ -217,6 +223,12 @@ Activation probe metadata is the source of truth for future live shortcut checks
 
 Edit and Send Edit operate on Chat conversations. Work conversations do not expose these controls; validation must prepare an owned Chat conversation before asserting the Edit target rather than reporting the expected Work absence as a selector failure.
 
+### Composer expansion
+
+Quick Clicks contains the unassigned **Toggle Composer Expansion** shortcut. UI Tweaks contains the **Auto-expand Composer** checkbox, which defaults to off. Both use the active editor's form and its unique rendered, enabled `button[type="button"][data-composer-expand-toggle]`. Chat exposes `form[data-chatgpt-composer]`. Work can use the recognized ProseMirror editor inside `form[data-thread-find-composer="true"]`. The button's `aria-pressed` gives the native state. An expandable `[data-composer-body]` corroborates the state with `data-composer-expanded` when present. Targeting uses structural markers across languages and leaves draft markup, selection and native controls under ChatGPT's ownership.
+
+Auto-expand watches the focused composer for late button availability. A manual collapse holds through the current composer focus session, including the native button's own editor refocus. A trusted outside app click runs first. The extension rechecks the same native button before collapsing and restores the outside focus if the native collapse steals it. A focused outside dialog can block background pointer events and apply `aria-hidden` to an ancestor of the still-rendered composer. The deferred collapse may use the exact previously eligible button through that dialog mask. A hidden, disabled or replaced target remains inert. Changing routes, replacing the active editor or disabling the setting cancels stale work.
+
 ### Conversation scroll target ownership
 
 ChatGPT retains previous conversations in connected but hidden panels after navigation. Resolve the rendered `.thread-scroll-container` on each scroll action and scope message-unit, role-wrapper, and legacy-turn lookup to that container. A document-wide common ancestor can combine hidden and current messages and incorrectly target the non-scrolling document root. Legacy layouts without the native container may use rendered connected messages and their shared scrollable ancestor; the document fallback must have a real scroll range.
@@ -278,7 +290,7 @@ When hydrating a Work catalog, the popup must preserve those scraped action ids 
 
 Catalogs persist `pillSpeedMenu` and `pillResetAvailable` from the observed menu. Popup/overlay utilities must follow those capabilities: never invent Speed for Chat or Reset when ChatGPT did not render the corresponding control.
 
-The current integrated Intelligence menu may expose its speed control as a single `role="menuitemcheckbox"[data-fast-mode-enabled]` (the 1.5x/fast mode toggle) instead of a two-row Speed submenu. When present, the scrape persists `integratedSpeedMenu` and the popup exposes the existing `toggle-speed` slot; `Reset to default` uses the same main-menu structural reset row and persists `integratedResetAvailable`. Runtime actions must route through the live integrated controls. Their configured `Alt+key` hints sit just below the native icons as out-of-flow labels; never insert the hint into the icon's flex row or change the icon layout.
+The integrated picker exposes Speed as a single `role="menuitemcheckbox"`. The current Work picker places `data-fast-mode-enabled` on a descendant of that checkbox. Earlier pickers placed `data-fast-mode-enabled` or `data-max-power-selection` on the checkbox itself. Read the checkbox's `aria-checked` for selection and skip inactive panels. Catalog refresh persists `integratedSpeedMenu`, which exposes `Toggle Speed` in Work Models. Opening the Work picker also repairs a cached integrated Work catalog that incorrectly recorded Speed as absent. The repair can restore the unused default binding when that catalog had dropped it. The native control keeps its layout and receives only its configured utility hint, positioned below the icon. Reset uses its own structural row and `integratedResetAvailable` capability.
 
 The integrated simple Power slider is an effort control, not a model-list hint target. Show no shortcut labels on the horizontal effort slider or its ticks; specifically remove ChatGPT's native `Alt+F4` label there. Effort shortcuts must still target this control: when Advanced is active, close the mounted picker and reopen the composer pill so the simple slider is live, then activate the matching structural tick directly. If a future shell omits tick metadata, a bounded `role="slider"` keyboard fallback may move the range. The integrated reset row's native hint is hidden before the extension's configured `Alt+key` utility hint is placed below its icon.
 

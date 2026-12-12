@@ -3,16 +3,19 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 const source = await readFile(new URL('../extension/background.js', import.meta.url), 'utf8');
-const retiredKeys = ['shortcutKeyPreviousThread', 'shortcutKeyNextThread'];
+const retiredKeys = [
+  'shortcutKeyPreviousThread',
+  'shortcutKeyNextThread',
+  'shortcutKeyNewGptConversation',
+];
 
 for (const reason of ['install', 'update']) {
   for (const values of [
-    ['Alt+ArrowUp', 'Alt+ArrowDown'],
-    ['Ctrl+K', 'Ctrl+J'],
+    ['Alt+ArrowUp', 'Alt+ArrowDown', 'Alt+G'],
+    ['Ctrl+K', 'Ctrl+J', 'Ctrl+G'],
   ]) {
     const stored = {
-      [retiredKeys[0]]: values[0],
-      [retiredKeys[1]]: values[1],
+      ...Object.fromEntries(retiredKeys.map((key, index) => [key, values[index]])),
       shortcutKeyNewChat: 'Ctrl+Shift+O',
       enabled: true,
     };
@@ -67,4 +70,4 @@ for (const reason of ['install', 'update']) {
   }
 }
 
-console.log('Retired thread shortcuts background cleanup passed.');
+console.log('Retired shortcut background cleanup passed.');

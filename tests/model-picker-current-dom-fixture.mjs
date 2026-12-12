@@ -95,6 +95,17 @@ try {
     );
   }
   assert.deepEqual(await checkSpeed({ 'aria-checked': 'true' }), []);
+  await page.locator('#speed').evaluate((item) => {
+    item.insertAdjacentHTML('afterbegin', '<span data-fast-mode-enabled="false"></span>');
+    const inactive = item.cloneNode(true);
+    inactive.removeAttribute('id');
+    inactive.setAttribute('aria-checked', 'false');
+    item.insertAdjacentHTML('beforebegin', '<div data-active="false" inert></div>');
+    item.previousElementSibling.append(inactive);
+  });
+  const nestedRows = await page.evaluate(`${speedFunctions}
+    collectIntegratedSpeedRows(document.getElementById('picker'))`);
+  assert.equal(nestedRows.find((row) => row.id === 'speed-fast').selected, true);
   console.log('current model-picker DOM discovery, menu ownership and speed state passed');
 } finally {
   await browser.close();

@@ -7,7 +7,7 @@
   const READOUT_WINDOWS = ['5h', 'wk'];
   const TRACK_STROKE = 'var(--color-usage-meter-track)';
   const FILL_STROKE = 'currentColor';
-  const LAYOUT_ATTRIBUTE_FILTER = ['class', 'style', 'data-state', 'aria-expanded'];
+  const LAYOUT_ATTRIBUTE_FILTER = ['class', 'style', 'hidden', 'data-state', 'aria-expanded'];
   const ATTRIBUTE_FILTER = [
     'class',
     'style',
@@ -83,19 +83,19 @@
     return { shortArc, longArc };
   }
 
-  function findPositioningAncestor(button, rail) {
+  function findPositioningAncestor(button, sidebar) {
     for (let element = button.parentElement; element; element = element.parentElement) {
       if (window.getComputedStyle(element).position !== 'static') return element;
-      if (element === rail) break;
+      if (element === sidebar) break;
     }
     return null;
   }
 
-  function findLayoutElements(button, rail) {
+  function findLayoutElements(button, sidebar) {
     const elements = [];
     for (let element = button?.parentElement; element; element = element.parentElement) {
       elements.push(element);
-      if (element === rail) break;
+      if (element === sidebar) break;
     }
     return elements;
   }
@@ -103,10 +103,14 @@
   function findSidebarContext() {
     const sidebar = document.querySelector(SIDEBAR_SELECTOR);
     const rail = sidebar?.querySelector(RAIL_SELECTOR) ?? null;
-    const menuButtons = rail ? Array.from(rail.querySelectorAll(MENU_BUTTON_SELECTOR)) : [];
-    const potentialButtons = menuButtons.filter((button) =>
+    const menuButtons = sidebar ? Array.from(sidebar.querySelectorAll(MENU_BUTTON_SELECTOR)) : [];
+    const meterButtons = menuButtons.filter((button) =>
       Array.from(button.querySelectorAll('path')).some(pathHasPotentialMeter),
     );
+    const potentialButtons = meterButtons.filter(buttonIsVisible);
+    const layoutElements = [
+      ...new Set(meterButtons.flatMap((button) => findLayoutElements(button, sidebar))),
+    ];
 
     if (potentialButtons.length !== 1) {
       return {
@@ -116,7 +120,7 @@
         button: null,
         svg: null,
         positioningAncestor: null,
-        layoutElements: [],
+        layoutElements,
       };
     }
 
@@ -132,7 +136,7 @@
         button,
         svg: null,
         positioningAncestor: null,
-        layoutElements: findLayoutElements(button, rail),
+        layoutElements,
       };
     }
 
@@ -143,18 +147,20 @@
       button,
       svg: meterSvgs[0],
       meter: parseMeter(meterSvgs[0]),
-      positioningAncestor: findPositioningAncestor(button, rail),
-      layoutElements: findLayoutElements(button, rail),
+      positioningAncestor: findPositioningAncestor(button, sidebar),
+      layoutElements,
     };
   }
 
   function buttonIsVisible(button) {
     if (!button?.isConnected) return false;
+    if (button.checkVisibility?.({ visibilityProperty: true }) === false) return false;
     const style = window.getComputedStyle(button);
     const bounds = button.getBoundingClientRect();
     return (
       style.display !== 'none' &&
       style.visibility !== 'hidden' &&
+      style.visibility !== 'collapse' &&
       bounds.width > 0 &&
       bounds.height > 0
     );
@@ -242,7 +248,7 @@
   }
 
   function positionReadout(currentContext) {
-    const { button, rail, positioningAncestor } = currentContext;
+    const { button, rail, sidebar, svg, positioningAncestor } = currentContext;
     if (!readout || !buttonIsVisible(button) || !positioningAncestor?.isConnected) return;
 
     const ancestorBounds = positioningAncestor.getBoundingClientRect();
@@ -255,19 +261,34 @@
       positioningAncestor.offsetHeight > 0
         ? ancestorBounds.height / positioningAncestor.offsetHeight
         : 1;
-    if (rail.offsetWidth <= 0) return;
-    readout.style.maxWidth = `${rail.offsetWidth}px`;
+    const scopeWidth = rail?.contains(button) ? rail.offsetWidth : sidebar.offsetWidth;
+    if (scopeWidth <= 0) return;
+    readout.style.maxWidth = `${scopeWidth}px`;
+
+    const iconBounds = svg.getBoundingClientRect();
+    const labelBounds = readout.getBoundingClientRect();
+    const besideLeft = iconBounds.left - 20 * scaleX - labelBounds.width;
+    const sidebarLeft = Math.max(0, sidebar.getBoundingClientRect().left);
+    const fitsBeside = iconBounds.width > 0 && besideLeft >= sidebarLeft;
+    readout.style.alignItems = fitsBeside ? 'flex-end' : 'flex-start';
+    readout.style.opacity = window.getComputedStyle(button).opacity;
+    if (fitsBeside) {
+      readout.style.left = `${(besideLeft - ancestorBounds.left) / scaleX}px`;
+      readout.style.top = `${
+        (iconBounds.top + (iconBounds.height - labelBounds.height) / 2 - ancestorBounds.top) /
+        scaleY
+      }px`;
+      return;
+    }
 
     const firstRowWidth = readout.firstElementChild?.getBoundingClientRect().width ?? 0;
     readout.style.left = `${
       (buttonBounds.left - ancestorBounds.left + buttonBounds.width / 2 - firstRowWidth / 2) /
       scaleX
     }px`;
-    const labelBounds = readout.getBoundingClientRect();
     readout.style.top = `${
       (buttonBounds.top - ancestorBounds.top) / scaleY - labelBounds.height / scaleY - 14
     }px`;
-    readout.style.opacity = window.getComputedStyle(button).opacity;
   }
 
   function removeReadout() {
@@ -291,7 +312,7 @@
       return Boolean(button && observerState?.menuButtons.includes(button));
     }
 
-    if (mutation.target === readout) return false;
+    if (readout?.contains(mutation.target)) return false;
     if (mutation.target === observerState?.positioningAncestor) {
       if (Array.from(mutation.removedNodes).includes(readout)) return true;
       if (
@@ -308,6 +329,8 @@
     ) {
       return true;
     }
+    const sidebarChildList = observerState?.sidebar?.contains(mutation.target);
+    if (sidebarChildList && mutation.target.closest?.(MENU_BUTTON_SELECTOR)) return true;
 
     for (const node of [...mutation.addedNodes, ...mutation.removedNodes]) {
       if (!(node instanceof Element)) continue;
@@ -325,7 +348,12 @@
       ) {
         return true;
       }
-      if (node.matches(MENU_BUTTON_SELECTOR) && observerState?.rail?.contains(node)) return true;
+      if (
+        sidebarChildList &&
+        (node.matches(MENU_BUTTON_SELECTOR) || node.querySelector(MENU_BUTTON_SELECTOR))
+      ) {
+        return true;
+      }
     }
 
     return false;
@@ -397,10 +425,8 @@
       }
       observationTargets.set(target, current);
     };
-    addObservation(nextContext.sidebar, { childList: true, subtree: !nextContext.rail });
+    addObservation(nextContext.sidebar, { childList: true, subtree: true });
     addObservation(nextContext.sidebar?.parentElement, { childList: true });
-    addObservation(nextContext.rail, { childList: true, subtree: true });
-    addObservation(nextContext.rail?.parentElement, { childList: true });
     for (const target of [
       nextContext.sidebar,
       nextContext.rail,
@@ -460,7 +486,7 @@
       return;
     }
 
-    if (!nextContext.rail || !nextContext.button) {
+    if (!nextContext.button) {
       removeReadout();
       return;
     }

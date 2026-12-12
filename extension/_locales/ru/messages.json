@@ -65,6 +65,15 @@
   "label_focus_input": {
     "message": "Фокус на поле ввода"
   },
+  "label_auto_expand_composer": {
+    "message": "Автоматически разворачивать поле ввода"
+  },
+  "tt_auto_expand_composer": {
+    "message": "Разворачивает поле ввода, когда оно в фокусе и его можно развернуть. Щёлкните вне поля, чтобы свернуть его."
+  },
+  "label_toggle_composer_expansion": {
+    "message": "Развернуть или свернуть поле ввода"
+  },
   "label_toggle_sidebar": {
     "message": "Переключить боковую панель"
   },
@@ -445,12 +454,6 @@
   },
   "btn_reset_defaults": {
     "message": "Сброс"
-  },
-  "label_NewGptConversation": {
-    "message": "Новый чат с вашим GPT"
-  },
-  "tt_NewGptConversation": {
-    "message": "Начните новый чат с текущим кастомным GPT — без переключения на основной ChatGPT."
   },
   "section_switch_models": {
     "message": "Сменить модель"

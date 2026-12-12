@@ -15,8 +15,9 @@ const OPTIONS_DEFAULTS = {
   selectThenCopy: 'x',
   shortcutKeyNewConversation: 'n',
   shortcutKeyNewConversationInNewTab: '',
-  shortcutKeyToggleChatWork: 'Digit5',
-  shortcutKeyActivateInput: 'w',
+  shortcutKeyToggleChatWork: 'KeyW',
+  shortcutKeyActivateInput: '',
+  shortcutKeyToggleComposerExpansion: '',
   shortcutKeyToggleSidebar: 's',
   shortcutKeyEdit: 'e',
   shortcutKeySendEdit: 'd',
@@ -45,7 +46,6 @@ const OPTIONS_DEFAULTS = {
   shortcutKeyThinkingHeavy: '',
   shortcutKeyProStandard: '',
   shortcutKeyProExtended: '',
-  shortcutKeyNewGptConversation: '',
   selectThenCopyAllMessages: '[',
 
   // Legacy naming variants (back-compat; no longer shown in popup.html)
@@ -123,6 +123,7 @@ const OPTIONS_DEFAULTS = {
   removeMarkdownOnCopyCheckbox: true,
   clickToCopyInlineCodeEnabled: false,
   hidePastedLibraryFilesEnabled: false,
+  autoExpandComposerEnabled: false,
   colorBoldTextEnabled: false,
   colorBoldTextLightColor: '#2037e6',
   colorBoldTextDarkColor: '#4da3ff',
@@ -470,6 +471,7 @@ if (typeof OptionsSync === 'undefined') {
         delete stored.shortcutKeyPreviousThread;
         delete stored.shortcutKeyNextThread;
         delete stored.shortcutKeyRegenerateAskToChangeResponse;
+        delete stored.shortcutKeyNewGptConversation;
       },
 
       // 9) Remove anything truly unused (keep it last)

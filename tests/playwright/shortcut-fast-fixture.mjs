@@ -356,6 +356,35 @@ if (runnable.length) {
               window.fixtureClicks.push('toggle-distractor');
           });
         }
+        if (item.type === 'composer-expansion') {
+          await page.evaluate(() => {
+            const form = document.querySelector('form[data-thread-find-composer]');
+            form.setAttribute('data-chatgpt-composer', '');
+            form.innerHTML = `<div data-composer-body data-composer-expandable>
+              <div id="composer" data-composer-markdown contenteditable="true" role="textbox">${Array.from(
+                { length: 12 },
+                (_, index) => `<p>Draft line ${index + 1}</p>`,
+              ).join('')}</div>
+              <div data-composer-expansion-control>
+                <button type="button" data-composer-expand-toggle aria-pressed="false" aria-label="Réduire"></button>
+              </div>
+              <button type="button" aria-label="Expand">Expand</button>
+            </div>`;
+            window.fixtureClicks = [];
+            const toggle = form.querySelector('[data-composer-expand-toggle]');
+            toggle.addEventListener('click', () => {
+              const expanded = toggle.getAttribute('aria-pressed') === 'false';
+              toggle.setAttribute('aria-pressed', String(expanded));
+              toggle
+                .closest('[data-composer-body]')
+                .toggleAttribute('data-composer-expanded', expanded);
+              window.fixtureClicks.push(expanded);
+            });
+            form.querySelector('button[aria-label="Expand"]').addEventListener('click', () => {
+              window.fixtureClicks.push('decoy');
+            });
+          });
+        }
         if (item.type === 'before-first-message') {
           await page.evaluate(() => {
             document.body.insertAdjacentHTML(
@@ -371,10 +400,10 @@ if (runnable.length) {
         }
         if (item.type === 'control-gate') {
           row.pathScope =
-            'Observed submit and Stop glyphs inside an untagged composer form; matching must ignore identical controls outside that form and pass through after the active glyph changes.';
+            'Observed submit and Stop glyphs inside an untagged composer form with the composer focused; matching must ignore identical controls outside that form and pass through after the active glyph changes.';
           await page.evaluate((stop) => {
             const composerButton = stop
-              ? '<button type="button" id="native-stop"><svg><path d="M4.5 5.75C4.5 5.05964" /></svg></button>'
+              ? '<button type="submit" id="native-stop"><svg><path d="M4.5 5.75C4.5 5.05964" /></svg></button>'
               : '<button type="submit" id="native-send"><svg><path d="M9.33467 16.6663" /></svg></button>';
             document
               .querySelector('#native-composer')
@@ -443,6 +472,7 @@ if (runnable.length) {
               const composer = document.querySelector('#composer');
               window.studyTargetAvailable = true;
               if (study) {
+                composer.style.minHeight = '1em';
                 composer.replaceChildren();
                 window.studyOwnedQuery = query;
               }
@@ -748,6 +778,7 @@ if (runnable.length) {
         } else if (item.type === 'control-gate') {
           const stop = item.actionId === 'shortcutKeyClickStopButton';
           const target = stop ? 'stop-target' : 'send-target';
+          await page.locator('#composer').focus();
           await page.keyboard.press(`Control+${code}`);
           assert.deepEqual(
             await page.evaluate(() => window.fixtureClicks),
@@ -982,6 +1013,41 @@ if (runnable.length) {
               timeout: 2000,
             });
             row.contractProofs = ['runtime-shortcut-dispatch', 'alt-modifier-isolation'];
+          } else if (item.type === 'composer-expansion') {
+            const toggle = page.locator('[data-composer-expand-toggle]');
+            assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+            assert.equal(await page.locator('[data-composer-expanded]').count(), 1);
+            const draft = await page.locator('#composer').innerHTML();
+            assert.equal(await page.locator('#composer p').count(), 12);
+            await toggle.evaluate((button) => button.removeAttribute('aria-label'));
+            await page.keyboard.press(`Alt+${code}`);
+            assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+            assert.equal(await page.locator('[data-composer-expanded]').count(), 0);
+            await page.evaluate((key) => {
+              window.CSP_SHORTCUTS_EFFECTIVE[key] = '\u00a0';
+            }, item.actionId);
+            await page.keyboard.press(`Alt+${code}`);
+            assert.deepEqual(await page.evaluate(() => window.fixtureClicks), [true, false]);
+            await page.evaluate((key) => {
+              window.CSP_SHORTCUTS_EFFECTIVE[key] = 'KeyM';
+            }, item.actionId);
+            await page.keyboard.press(`Alt+${code}`);
+            assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+            await page.keyboard.down('Alt');
+            await page.keyboard.down('KeyM');
+            await page.keyboard.down('KeyM');
+            await page.keyboard.up('KeyM');
+            await page.keyboard.up('Alt');
+            assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+            await toggle.evaluate((button) => {
+              button.disabled = true;
+            });
+            await page.keyboard.press('Alt+KeyM');
+            assert.deepEqual(await page.evaluate(() => window.fixtureClicks), [true, false, true]);
+            const unavailableKey = await page.evaluate(() => window.fastKeys.at(-1));
+            assert.equal(unavailableKey.code, 'KeyM');
+            assert.equal(unavailableKey.prevented, false);
+            assert.equal(await page.locator('#composer').innerHTML(), draft);
           } else if (item.type === 'new-tab') {
             spawnedPage = await popupPromise;
             await spawnedPage.waitForURL('https://shortcut-fixture.invalid/', { timeout: 2000 });
@@ -1423,7 +1489,7 @@ if (runnable.length) {
                     .replace(/^[A-Z]/, (letter) => letter.toLowerCase());
                   if (study) {
                     await page.locator('#tool-opener').click();
-                    await page.locator('#composer').evaluate((composer) => {
+                    await page.locator('#composer').evaluate((composer, query) => {
                       composer.focus();
                       const selection = window.getSelection();
                       const range = document.createRange();
@@ -1431,8 +1497,8 @@ if (runnable.length) {
                       range.collapse(false);
                       selection.removeAllRanges();
                       selection.addRange(range);
-                      document.execCommand('insertText', false, ' study');
-                    });
+                      document.execCommand('insertText', false, ` ${query}`);
+                    }, item.fixtureQuery);
                     await page.waitForFunction(
                       () => !document.querySelector('#tool-target')?.hidden,
                       null,

@@ -13,6 +13,7 @@
         'shortcutKeyPreviousThread',
         'shortcutKeyNextThread',
         'shortcutKeyRegenerateAskToChangeResponse',
+        'shortcutKeyNewGptConversation',
       ],
       () => {
         if (chrome.runtime?.lastError) {
@@ -113,10 +114,10 @@
       shortcutKeyNewConversationInNewTab: 'label_new_chat_new_tab',
       shortcutKeyToggleChatWork: 'label_toggleChatWork',
       shortcutKeyActivateInput: 'label_focus_input',
+      shortcutKeyToggleComposerExpansion: 'label_toggle_composer_expansion',
       shortcutKeyToggleSidebar: 'label_toggle_sidebar',
       shortcutKeySearchConversationHistory: 'label_search_chats',
       shortcutKeyShare: 'label_share',
-      shortcutKeyNewGptConversation: 'label_NewGptConversation',
 
       shortcutKeyScrollToTop: 'label_scroll_top',
       shortcutKeyClickNativeScrollToBottom: 'label_scroll_bottom',
@@ -175,10 +176,10 @@
           'shortcutKeyNewConversation',
           'shortcutKeyNewConversationInNewTab',
           'shortcutKeyActivateInput',
+          'shortcutKeyToggleComposerExpansion',
           'shortcutKeyToggleSidebar',
           'shortcutKeySearchConversationHistory',
           'shortcutKeyShare',
-          'shortcutKeyNewGptConversation',
         ],
       },
       {
@@ -260,6 +261,7 @@
       doNotIncludeLabelsCheckbox: false,
       clickToCopyInlineCodeEnabled: false,
       hidePastedLibraryFilesEnabled: false,
+      autoExpandComposerEnabled: false,
       showMiniSidebarUsagePercentagesEnabled: false,
       codeboxWrapEnabled: false,
     },

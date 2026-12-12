@@ -49,13 +49,6 @@ export const FAST_CASES = [
     parallelSafe: true,
   },
   {
-    actionId: 'shortcutKeyNewGptConversation',
-    type: 'gpt-menu',
-    fixture: 'gpt',
-    fixtureCode: 'KeyG',
-    parallelSafe: true,
-  },
-  {
     actionId: 'shortcutKeyAddPhotosFiles',
     type: 'menu-cascade',
     fixture: 'composer-tools',
@@ -215,7 +208,7 @@ export const FAST_CASES = [
     fixtureCode: 'Backquote',
     fixtureQuery: '@study',
     fixturePillIconId: 'codex-icon-book-open-light-16',
-    fixtureIcon: '<svg><use href="#codex-icon-book-open-light-20"></use></svg>',
+    fixtureIcon: '<svg><use href="#codex-icon-book-open-light-16"></use></svg>',
     parallelSafe: true,
   },
   {
@@ -224,7 +217,20 @@ export const FAST_CASES = [
     fixture: 'composer',
     parallelSafe: true,
   },
-  { actionId: 'shortcutKeyActivateInput', type: 'focus', fixture: 'blank', parallelSafe: true },
+  {
+    actionId: 'shortcutKeyActivateInput',
+    fixtureCode: 'KeyW',
+    type: 'focus',
+    fixture: 'blank',
+    parallelSafe: true,
+  },
+  {
+    actionId: 'shortcutKeyToggleComposerExpansion',
+    type: 'composer-expansion',
+    fixture: 'composer',
+    fixtureCode: 'KeyG',
+    parallelSafe: true,
+  },
   { actionId: 'shortcutKeyToggleSidebar', type: 'toggle', fixture: 'sidebar', parallelSafe: false },
   {
     actionId: 'shortcutKeyTemporaryChat',
@@ -246,7 +252,6 @@ export const FAST_ADAPTER_TYPES = new Set([
   'clipboard-lowest',
   'clipboard-all',
   'response-menu',
-  'gpt-menu',
   'overlay',
   'scroll-page',
   'new-tab',
@@ -262,6 +267,7 @@ export const FAST_ADAPTER_TYPES = new Set([
   'message-edit',
   'code-dom',
   'focus',
+  'composer-expansion',
   'toggle',
   'before-first-message',
 ]);
@@ -378,16 +384,12 @@ const DEFERRED_FAMILIES = [
       'Use a separate opt-in media fixture with isolated recording/transcript/playback substitutes and explicit external-effect scope; preserve the source target inventory here.',
   },
   {
-    ids: [
-      'shortcutKeyRegenerateTryAgain',
-      'shortcutKeyMoreDotsBranchInNewChat',
-      'shortcutKeyNewGptConversation',
-    ],
-    category: 'response-or-gpt-menu',
+    ids: ['shortcutKeyRegenerateTryAgain', 'shortcutKeyMoreDotsBranchInNewChat'],
+    category: 'response-menu',
     reason:
-      'These use distinct response/GPT-header menu helpers, delayed menu readiness and generation/branch/navigation effects. The composer Tools adapter does not establish their target scope or resulting lineage; repeated live scaffolding is omitted.',
+      'These use distinct response-menu helpers, delayed menu readiness and generation/branch effects. The composer Tools adapter does not establish their target scope or resulting lineage; repeated live scaffolding is omitted.',
     unblock:
-      'Reuse the prepared response URL for optional live state; add one bounded native response/GPT menu adapter with the real helper and per-action effect before admitting siblings. Keep generation/lineage separate.',
+      'Reuse the prepared response URL for optional live state; add one bounded native response-menu adapter with the real helper and per-action effect before admitting siblings. Keep generation/lineage separate.',
   },
   {
     ids: ['shortcutKeyAddPhotosFiles'],
@@ -588,12 +590,9 @@ export async function loadFastCatalogue() {
     const family = DEFERRED_FAMILIES.find((item) => item.ids.includes(row.actionId));
     if (
       family &&
-      [
-        'clipboard-omitted',
-        'audio-omitted',
-        'native-upload-omitted',
-        'response-or-gpt-menu',
-      ].includes(family.category)
+      ['clipboard-omitted', 'audio-omitted', 'native-upload-omitted', 'response-menu'].includes(
+        family.category,
+      )
     ) {
       row.externalCoverage = {
         status: 'not-proven',
@@ -605,8 +604,8 @@ export async function loadFastCatalogue() {
             'Controlled dispatch does not prove microphone access, transcription service results or native audio playback.',
           'native-upload-omitted':
             'Controlled chooser routing does not prove native file selection or account upload completion.',
-          'response-or-gpt-menu':
-            'Controlled response/menu effects do not prove live generation, server-side lineage or account navigation outcomes.',
+          'response-menu':
+            'Controlled response/menu effects do not prove live generation or server-side lineage.',
         }[family.category],
         nextStep:
           'Use a targeted optional live/native diagnostic only when that external behavior needs investigation.',
@@ -1181,6 +1180,7 @@ export async function extractFastRuntime(content, actionId, { searchModuleSource
   const declarations = helpers.filter((name) => name !== 'ALT_SHORTCUT_ACTION_KEYS').map(variable);
   const extra = [];
   if (['selectThenCopy', 'shortcutKeyCopyLowest', 'selectThenCopyAllMessages'].includes(actionId)) {
+    extra.push(func('isRenderedConversationElement'), func('getConversationScrollRoot'));
     const start = named('COPY_EXPORT_FONT_STACK', 'VariableDeclarator').start;
     const end = named(
       actionId === 'selectThenCopyAllMessages'
@@ -1198,8 +1198,6 @@ export async function extractFastRuntime(content, actionId, { searchModuleSource
       );
       extra.push(
         ...[
-          'isRenderedConversationElement',
-          'getConversationScrollRoot',
           'getConversationTurns',
           'getConversationMessages',
           'isActiveConversationScrollContainer',
@@ -1236,35 +1234,6 @@ export async function extractFastRuntime(content, actionId, { searchModuleSource
       extra.push(`let ${content.slice(copyStart, copyEnd)}`, func('isAboveComposer'));
     } else extra.push('let copyMessageFromButton = null;');
     extra.push(func('getComposerTopEdge'), `const ${content.slice(start, end)}`);
-  }
-  if (actionId === 'shortcutKeyNewGptConversation') {
-    extra.push(
-      ...[
-        'getIconTokenList',
-        'escapeCssSelectorValue',
-        'escapeAttributeSelectorFragment',
-        'buildSvgSelectorForIconTokens',
-        'clickElementLikeUser',
-        'SHORTCUT_ICON_TOKENS',
-      ].map(variable),
-    );
-    extra.push(
-      func('getComposerTopEdge'),
-      func('isAboveComposer'),
-      func('runNewGptConversationShortcut'),
-    );
-    const anchor = named('GPT_MENU_TRIGGER_PATH_PREFIXES', 'VariableDeclarator');
-    const wrapper = nodes
-      .filter(
-        (node) =>
-          node.type === 'CallExpression' &&
-          node.callee.type === 'ArrowFunctionExpression' &&
-          node.start < anchor.start &&
-          node.end > anchor.end,
-      )
-      .sort((a, b) => a.end - a.start - (b.end - b.start))[0];
-    if (!wrapper) throw new FastAdapterUnavailableError('Missing GPT menu helper IIFE');
-    extra.push(`${content.slice(wrapper.start, wrapper.end)};`);
   }
   if (FAST_CASES.find((item) => item.actionId === actionId)?.type === 'media-control') {
     extra.push(
@@ -1554,9 +1523,14 @@ export async function extractFastRuntime(content, actionId, { searchModuleSource
       variable('getCtrlShortcutSendButton'),
       func('isCtrlShortcutEnabled'),
     );
-  if (actionId === 'shortcutKeyClickStopButton') extra.push(func('getVisibleStopButton'));
+  if (actionId === 'shortcutKeyClickStopButton')
+    extra.push(variable('clickElementLikeUser'), func('getVisibleStopButton'));
   if (actionId === 'shortcutKeyToggleSidebar') {
-    extra.push(variable('SIDEBAR_TOGGLE_SELECTORS'));
+    extra.push(
+      variable('APP_SHELL_HEADER_SIDEBAR_TOGGLE_SELECTORS'),
+      variable('SIDEBAR_HOME_PEEK_SELECTORS'),
+      variable('SIDEBAR_TOGGLE_SELECTORS'),
+    );
     extra.push(
       ...[
         'safeClick',

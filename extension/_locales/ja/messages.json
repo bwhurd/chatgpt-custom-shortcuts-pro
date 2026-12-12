@@ -65,6 +65,15 @@
   "label_focus_input": {
     "message": "入力欄にフォーカス"
   },
+  "label_auto_expand_composer": {
+    "message": "入力欄を自動で展開"
+  },
+  "tt_auto_expand_composer": {
+    "message": "入力欄にフォーカスがあり、展開できるときに自動で展開します。入力欄の外をクリックすると折りたたみます。"
+  },
+  "label_toggle_composer_expansion": {
+    "message": "入力欄を展開・折りたたむ"
+  },
   "label_toggle_sidebar": {
     "message": "サイドバーの表示切替"
   },
@@ -445,12 +454,6 @@
   },
   "btn_reset_defaults": {
     "message": "初期設定に戻す"
-  },
-  "label_NewGptConversation": {
-    "message": "新しいカスタムGPT会話"
-  },
-  "tt_NewGptConversation": {
-    "message": "メインのChatGPTに戻らず、このカスタムGPTで新しい会話を始めます。"
   },
   "section_switch_models": {
     "message": "モデルの切り替え"

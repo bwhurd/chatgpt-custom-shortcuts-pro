@@ -2,7 +2,7 @@
 
 ## Outcome
 
-- [ ] Add **Show Usage Percentages** under the extension popup’s **UI Tweaks**, below **Fade Slim Sidebar**. Ship it off. When enabled, stack `83% 5h` above `97% wk` above the native Usage button. Keep the percentages at the existing 10.8 px size and placement; add the `5h` / `wk` suffixes at 8.1 px after one space. Align both lines at the left edge while preserving the top line's horizontal anchor over Usage. Match the native muted color in both themes and keep the current vertical spacing.
+- [ ] Add **Show Usage Percentages** under the extension popup’s **UI Tweaks**, below **Fade Slim Sidebar**. Ship it off. When enabled, stack `83% 5h` above `97% wk` in native muted text. Align the row ends 20 CSS px left of the Usage meter when the stack fits on screen, and use the above-button layout at the viewport edge. See the runtime contract in `specs/0001-adding-new-settings-spec.md`.
 - [ ] Keep the readout visible whenever the mini rail and a recognized two-limit meter are visible, including when the full panel opens beside the rail. If the account or shell supplies only one supported limit, an incomplete pair, or an unrecognized meter, hide the readout until a valid pair is available.
 - [ ] Use three batches so the popup/storage contract can pass first, the browser behavior can be proved independently, and final regression, docs, and the seam-workflow handoff can use the verified implementation.
 
@@ -49,6 +49,10 @@
 - **Acceptance and results** — Record profile/checkout provenance, measured gaps and colors, fixture results, and any live coverage limitation. Keep screenshots and authenticated values local.
 
 ## Luna Batch 03 — Regression, documentation, and seam handoff
+
+- [x] Fix the reload disappearance. The settled page retains a hidden rail Usage button next to the visible footer Usage button. Select the unique rendered meter and observe both candidate ancestor chains. The focused fixture passed with the hidden duplicate present. After reloading the unpacked extension and ChatGPT, the settled page had two native copies, one visible footer copy, and two visible readout rows ending 20 px left of the meter. No account values were captured.
+
+- [x] Apply the December 9 footer placement revision in the isolated sidebar runtime. Resolve Usage throughout the sidebar and align both row ends 20 CSS px left of the meter in the new bottom-right footer. Keep the above-button layout when the button is too close to the sidebar's left edge. The focused fixture moves the button out of the rail into the footer and back, and checks both placements at default and 125% scale. The earlier evidence below describes the original rail layout. Verify the new footer on an installed page at closeout.
 
 - [x] Once Batch 02 passes, document the option and runtime contract in `specs/0001-adding-new-settings-spec.md` beside the sidebar rules and add one user-facing `CHANGELOG.md` line. Keep the focused fixture runnable under normal local validation and enroll it in the repo’s existing test command. This batch owns docs and final evidence. The follow-up chat owns scanner and workflow integration.
 - **Prerequisite and owners.** Batches 01 and 02 are fully proven on current inputs. Reuse their passing results where relevant source files are unchanged. Use `npm run check:text` and `git diff --check` for closeout, plus `npm run validate:keys`, `npm test`, and `node tests/mini-sidebar-usage-percentages-fixture.mjs` if their inputs changed. If a default script or CI wiring changes, use `npm run checks` to prove normal entry-point integration. Verify the final installed revision and result whenever shipped inputs changed after the last live check.

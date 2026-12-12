@@ -65,6 +65,15 @@
   "label_focus_input": {
     "message": "Enfocar campo de chat"
   },
+  "label_auto_expand_composer": {
+    "message": "Expandir automáticamente el cuadro de mensaje"
+  },
+  "tt_auto_expand_composer": {
+    "message": "Expande el cuadro de mensaje cuando tiene el foco y se puede ampliar. Haz clic fuera para contraerlo."
+  },
+  "label_toggle_composer_expansion": {
+    "message": "Expandir o contraer el cuadro de mensaje"
+  },
   "label_toggle_sidebar": {
     "message": "Mostrar/ocultar barra lateral"
   },
@@ -445,12 +454,6 @@
   },
   "btn_reset_defaults": {
     "message": "Restablecer"
-  },
-  "label_NewGptConversation": {
-    "message": "Nueva conversación con GPT personalizado"
-  },
-  "tt_NewGptConversation": {
-    "message": "Inicia una nueva conversación con tu GPT personalizado actual, sin volver al modelo principal de ChatGPT."
   },
   "section_switch_models": {
     "message": "Cambiar modelo"

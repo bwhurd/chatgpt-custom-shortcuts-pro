@@ -55,8 +55,6 @@ const englishLocaleMessagesPath = path.join(
   'messages.json',
 );
 const inspectorCapturesRoot = path.join(repoRoot, '_temp-files', 'inspector-captures');
-const GPT_CONVERSATION_PROBE_URL =
-  'https://chatgpt.com/g/g-vU0PtzgAJ-step-1-2-nbme-medical-school-question-analysis-v2/c/69eba3bf-6f18-83ea-aa31-9a995aca7bc0';
 
 const PAGE_EXPORT_NAMES = [
   'DEV_SCRAPE_WIDE_FIXTURE_URL',
@@ -101,7 +99,6 @@ const LIVE_PROBE_CAPTURE_STATE_BY_ACTION = Object.freeze({
   shortcutKeyClickSendButton: 'probe-send-button',
   shortcutKeyClickStopButton: 'probe-stop-button',
   shortcutKeyTemporaryChat: 'probe-temporary-chat',
-  shortcutKeyNewGptConversation: 'probe-new-gpt-conversation',
   shortcutKeyNewConversation: 'probe-blank-chat-work-surface-toggle',
   shortcutKeyStudy: 'probe-composer-study-search',
   shortcutKeyDeepResearch: 'probe-composer-deep-research-menu',
@@ -116,7 +113,6 @@ const LIVE_PROBE_CAPTURE_TARGET_BY_STATE = Object.freeze({
   'probe-send-button': 'send-button',
   'probe-stop-button': 'stop-button',
   'probe-temporary-chat': 'temporary-chat-button',
-  'probe-new-gpt-conversation': 'new-gpt-conversation-item',
   'probe-blank-chat-work-surface-toggle': 'chat-work-surface-toggle',
   'probe-composer-study-search': 'composer-study-action',
   'probe-composer-deep-research-menu': 'composer-deep-research-action',
@@ -152,8 +148,15 @@ export function resolveDeferredActivationActionIds(actionIds = [], shortcuts = [
 }
 
 export function requiresAuditOwnedTwoTurnFixture(options = {}) {
-  const { onlyActionIds = [], fixedContractIds = [], phase = 'all', shortcuts = [] } = options;
+  const {
+    onlyActionIds = [],
+    fixedContractIds = [],
+    phase = 'all',
+    shortcuts = [],
+    wideConversationCaptureRequired = false,
+  } = options;
   if (phase === 'model') return false;
+  if (wideConversationCaptureRequired) return true;
   const selectedActionIds = Array.isArray(onlyActionIds) ? onlyActionIds : [];
   const selectedContractIds = Array.isArray(fixedContractIds) ? fixedContractIds : [];
   if (!selectedActionIds.length && !selectedContractIds.length) return true;
@@ -164,8 +167,12 @@ export function requiresAuditOwnedTwoTurnFixture(options = {}) {
     if (actionId === NEW_CONVERSATION_ACTION_ID) return true;
     const setup = String(shortcutById.get(actionId)?.activationProbeSetup || '');
     return (
-      ['scroll-from-top', 'scroll-from-bottom', 'clipboard-entire-conversation'].includes(setup) ||
-      setup.startsWith('message-scroll-')
+      [
+        'scroll-from-top',
+        'scroll-from-bottom',
+        'clipboard-entire-conversation',
+        'codebox-conversation',
+      ].includes(setup) || setup.startsWith('message-scroll-')
     );
   });
 }
@@ -298,16 +305,6 @@ const COMPOSER_TOOL_ITEM_CAPTURE_SELECTOR = [
   'div[role="menuitemradio"]',
   'div[role="menuitemcheckbox"]',
 ].join(', ');
-const GPT_MENU_TRIGGER_SELECTOR =
-  'button[aria-haspopup="menu"]:has(svg path[d^="M15.6981 9.04712"]):has(svg path[d^="M4.69806 9.04712"]):has(svg path[d^="M10.2003 9.04712"])';
-const GPT_MENU_ITEM_ICON_SELECTORS = Object.freeze([
-  'svg use[href*="#square-and-pencil-light-16"]',
-  'svg path[d^="M2.6687 11.333V8.66699C2.6687"]',
-  'svg use[href*="#compose"]',
-  'svg use[href*="#3a5c87"]',
-]);
-const GPT_OPEN_MENU_SELECTOR =
-  '[role="menu"][data-radix-menu-content][data-state="open"], [data-radix-menu-content][data-state="open"][role="menu"]';
 const AUDIT_OWNED_LIVE_PROBE_CAPTURE_STATES = new Set([
   'probe-code-block-content',
   'probe-codebox-wrap-enabled',
@@ -448,6 +445,8 @@ const ASSISTANT_MESSAGE_SELECTORS = Object.freeze([
   '[data-chatgpt-search-unit-key$=":assistant"]',
 ]);
 const SIDE_EFFECT_MESSAGE_TEXT = 'this is a message I sent';
+const STOP_PROBE_MESSAGE_TEXT =
+  'Write a 1,200-word overview of how a lighthouse Fresnel lens concentrates light. Include several sections and a short conclusion. Continue until the overview is complete; do not ask me a question.';
 const SIDE_EFFECT_EDITED_MESSAGE_TEXT = 'this is an edited message';
 const STOP_AFTER_SEND_DELAY_MS = 500;
 const CODEBOX_RESPONSE_MIN_WAIT_MS = 15000;
@@ -473,6 +472,7 @@ const AUDIT_FIXTURE_PROMPT_TEXTS = Object.freeze([
 ]);
 const OWNED_AUDIT_DRAFT_TEXTS = new Set([
   SIDE_EFFECT_MESSAGE_TEXT,
+  STOP_PROBE_MESSAGE_TEXT,
   SIDE_EFFECT_EDITED_MESSAGE_TEXT,
   '@study',
   'study',
@@ -483,7 +483,6 @@ const OWNED_AUDIT_DRAFT_TEXTS = new Set([
 ]);
 const STATELESS_LIVE_PROBE_SETUPS = Object.freeze([
   'new-conversation',
-  'gpt-conversation',
   'composer-draft-message',
   'in-flight-message',
   'active-edit-card',
@@ -619,6 +618,14 @@ async function readModelCatalogProjectionEvidence(page) {
         if (typeof selector !== 'string' || !selector) return [];
         return Array.from(document.querySelectorAll(selector)).filter(visible);
       };
+      const activeVisibleModelTrigger = () => {
+        const triggers = visibleModelTriggers();
+        const expanded = triggers.filter(
+          (trigger) => trigger.getAttribute('aria-expanded') === 'true',
+        );
+        if (expanded.length === 1) return expanded[0];
+        return triggers.length === 1 ? triggers[0] : null;
+      };
       let mode = { status: 'unknown', mode: '', source: '' };
       const radios = selectors?.getNativeChatWorkSurfaceRadios?.(document, window) || [];
       if (radios.length === 2) {
@@ -635,13 +642,11 @@ async function readModelCatalogProjectionEvidence(page) {
           };
         }
       } else if (radios.length === 0) {
-        const triggers = visibleModelTriggers();
-        if (triggers.length === 1) {
+        const trigger = activeVisibleModelTrigger();
+        if (trigger) {
           mode = {
             status: 'pass',
-            mode: triggers[0].querySelector('[data-animated-slider-trigger="true"]')
-              ? 'work'
-              : 'chat',
+            mode: trigger.querySelector('[data-animated-slider-trigger="true"]') ? 'work' : 'chat',
             source: 'composer-model-trigger',
           };
         }
@@ -651,8 +656,8 @@ async function readModelCatalogProjectionEvidence(page) {
         verified: false,
         issueCode,
       });
-      const triggers = visibleModelTriggers();
-      if (triggers.length !== 1) {
+      const trigger = activeVisibleModelTrigger();
+      if (!trigger) {
         return {
           mode,
           activeSimpleSlider: sliderFailure('model-trigger-not-unique'),
@@ -660,7 +665,7 @@ async function readModelCatalogProjectionEvidence(page) {
       }
       const getOpenMenus = selectors?.getOpenModelMenuCandidates;
       const menus =
-        typeof getOpenMenus === 'function' ? getOpenMenus(document, window, triggers[0]) : [];
+        typeof getOpenMenus === 'function' ? getOpenMenus(document, window, trigger) : [];
       if (!Array.isArray(menus) || menus.length !== 1) {
         return {
           mode,
@@ -1038,33 +1043,51 @@ export async function waitForFixtureConversationReady(page, timeout = 20000, opt
 
 export async function waitForAuditOwnedFixtureContent(page, fixtureUrl, timeout = 30000) {
   await page.waitForFunction(
-    ({ expectedUrl, minimumUserMessages, minimumAssistantMessages }) => {
+    ({
+      expectedUrl,
+      minimumUserMessages,
+      minimumAssistantMessages,
+      userMessageSelectors,
+      assistantMessageSelectors,
+    }) => {
       if (window.location.href !== expectedUrl) return false;
-      const units = Array.from(
-        document.querySelectorAll(
-          '[data-chatgpt-search-unit-key$=":user"], [data-chatgpt-search-unit-key$=":assistant"]',
-        ),
+      const isRendered = (node) => {
+        if (!(node instanceof HTMLElement)) return false;
+        const rect = node.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+          const style = getComputedStyle(ancestor);
+          if (
+            ancestor.hidden ||
+            ancestor.hasAttribute('inert') ||
+            ancestor.getAttribute('aria-hidden') === 'true' ||
+            style.display === 'none' ||
+            style.visibility === 'hidden' ||
+            style.visibility === 'collapse'
+          ) {
+            return false;
+          }
+        }
+        return true;
+      };
+      const countRendered = (selectors) => {
+        for (const selector of selectors) {
+          const nodes = Array.from(document.querySelectorAll(selector)).filter(isRendered);
+          if (nodes.length) return new Set(nodes).size;
+        }
+        return 0;
+      };
+      return (
+        countRendered(userMessageSelectors) >= minimumUserMessages &&
+        countRendered(assistantMessageSelectors) >= minimumAssistantMessages
       );
-      const countRole = (role) =>
-        units.filter((unit) =>
-          unit.getAttribute('data-chatgpt-search-unit-key')?.endsWith(`:${role}`),
-        ).length;
-      const legacyMessages = Array.from(document.querySelectorAll('[data-message-author-role]'));
-      const userCount =
-        countRole('user') ||
-        legacyMessages.filter((unit) => unit.getAttribute('data-message-author-role') === 'user')
-          .length;
-      const assistantCount =
-        countRole('assistant') ||
-        legacyMessages.filter(
-          (unit) => unit.getAttribute('data-message-author-role') === 'assistant',
-        ).length;
-      return userCount >= minimumUserMessages && assistantCount >= minimumAssistantMessages;
     },
     {
       expectedUrl: fixtureUrl,
       minimumUserMessages: 2,
       minimumAssistantMessages: 2,
+      userMessageSelectors: [...USER_MESSAGE_SELECTORS],
+      assistantMessageSelectors: [...ASSISTANT_MESSAGE_SELECTORS],
     },
     { timeout },
   );
@@ -1123,6 +1146,11 @@ async function getExtensionId(context, options = {}) {
   if (extensionIdFromProfile) {
     return extensionIdFromProfile;
   }
+  if (options.extensionProfileDir) {
+    throw new Error(
+      "Could not find this checkout's unpacked extension in the active profile. Load this checkout's extension folder in Chrome and retry.",
+    );
+  }
 
   if (context.serviceWorkers().length === 0) {
     await context.waitForEvent('serviceworker', { timeout: 5000 }).catch(() => {});
@@ -1144,6 +1172,15 @@ async function getExtensionId(context, options = {}) {
   throw new Error(
     'Could not resolve a loaded extension id from the active browser context. Run validate-wide with auto-launch enabled so Chrome starts with the local unpacked extension.',
   );
+}
+
+function requireExtensionId(extensionId) {
+  if (typeof extensionId !== 'string' || !/^[a-p]{32}$/.test(extensionId)) {
+    throw new Error(
+      'Could not resolve a loaded extension ID; extension-page storage access was not attempted.',
+    );
+  }
+  return extensionId;
 }
 
 function normalizeFsPath(value) {
@@ -1216,6 +1253,84 @@ async function resetFixturePage(page, fixtureUrl, options = {}) {
   }
   await waitForFixtureConversationReady(page, 30000, { fixtureUrl });
   await page.waitForTimeout(500);
+}
+
+export async function ensureAuditOwnedFixtureForConversationCapture(
+  page,
+  { fixtureUrl, fixtureOwnership } = {},
+) {
+  if (fixtureOwnership?.kind !== 'audit-owned' || !fixtureUrl) return false;
+  if (page.url() !== fixtureUrl) {
+    await waitBeforeBrowserRequest();
+    await page.goto(fixtureUrl, { waitUntil: 'domcontentloaded' });
+  }
+  await waitForFixtureConversationReady(page, 30000, { fixtureUrl });
+  await waitForAuditOwnedConversationTurnCaptures(page, fixtureUrl);
+  return true;
+}
+
+export async function waitForAuditOwnedConversationTurnCaptures(page, fixtureUrl, timeout = 30000) {
+  await page.waitForFunction(
+    (expectedFixtureUrl) => {
+      if (window.location.href !== expectedFixtureUrl) return false;
+      const isRendered = (element) => {
+        if (!(element instanceof HTMLElement)) return false;
+        const rect = element.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+          const style = getComputedStyle(ancestor);
+          if (
+            ancestor.hidden ||
+            ancestor.hasAttribute('inert') ||
+            ancestor.getAttribute('aria-hidden') === 'true' ||
+            style.display === 'none' ||
+            style.visibility === 'hidden' ||
+            style.visibility === 'collapse'
+          ) {
+            return false;
+          }
+        }
+        return true;
+      };
+      const hasWebEvidence = (turn) =>
+        Boolean(
+          turn.querySelector(
+            '[data-testid="webpage-citation-pill"], [data-testid*="citation"], [data-citation-id], a[href^="https://help.openai.com/"]',
+          ),
+        );
+      const legacyTurns = Array.from(
+        document.querySelectorAll('section[data-testid^="conversation-turn-"][data-turn]'),
+      )
+        .filter(isRendered)
+        .map((turn) => ({
+          turnRef: turn.getAttribute('data-turn') || '',
+          hasWeb: hasWebEvidence(turn),
+        }));
+      const searchUnits = Array.from(
+        document.querySelectorAll(
+          '[data-chatgpt-search-unit-key$=":user"], [data-chatgpt-search-unit-key$=":assistant"]',
+        ),
+      )
+        .filter(isRendered)
+        .map((unit) => {
+          const unitKey = unit.getAttribute('data-chatgpt-search-unit-key') || '';
+          const turn = unit.closest('[data-turn-key]') || unit;
+          return {
+            turnRef: unitKey.endsWith(':user') ? 'user' : 'assistant',
+            hasWeb: hasWebEvidence(turn),
+          };
+        });
+      const turns = legacyTurns.length ? legacyTurns : searchUnits;
+      const assistants = turns.filter((turn) => turn.turnRef === 'assistant');
+      return (
+        turns.some((turn) => turn.turnRef === 'user') &&
+        assistants.some((turn) => !turn.hasWeb) &&
+        assistants.some((turn) => turn.hasWeb)
+      );
+    },
+    fixtureUrl,
+    { timeout },
+  );
 }
 
 async function closeOpenMenus(page) {
@@ -1498,21 +1613,40 @@ async function getTurnProbeIds(page, preferredTurnTestId = null) {
   return ordered.filter((turnTestId, index) => ordered.indexOf(turnTestId) === index);
 }
 
-async function hoverTurn(page, turnTestId) {
+export async function hoverTurn(page, turnTestId) {
   const turnSelector = getTurnElementSelector(turnTestId);
   const selectors = [
-    turnSelector,
+    `${turnSelector} [data-chatgpt-search-unit-key$=":assistant"]`,
+    `${turnSelector} [data-message-author-role="assistant"]`,
     `${turnSelector} .group\\/turn-messages`,
-    `${turnSelector} [data-message-author-role]`,
     turnSelector,
   ];
   for (const selector of selectors) {
-    const locator = page.locator(selector).first();
+    const locator = page.locator(selector).filter({ visible: true }).first();
     if (!((await locator.count()) > 0)) continue;
     await locator.scrollIntoViewIfNeeded();
     await page.waitForTimeout(250);
     await locator.hover({ force: true }).catch(() => {});
     await page.waitForTimeout(300);
+    const hasExposedMenuTrigger = await page
+      .locator(`${turnSelector} .turn-action-controls button[aria-haspopup="menu"]`)
+      .evaluateAll((buttons) =>
+        buttons.some((button) => {
+          if (!(button instanceof HTMLElement) || !button.isConnected) return false;
+          const style = window.getComputedStyle(button);
+          const rect = button.getBoundingClientRect();
+          return (
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            style.opacity !== '0' &&
+            style.pointerEvents !== 'none' &&
+            rect.width > 0 &&
+            rect.height > 0
+          );
+        }),
+      )
+      .catch(() => false);
+    if (hasExposedMenuTrigger) return;
   }
 }
 
@@ -1561,6 +1695,8 @@ function getTurnMenuProbeConfig(menuKind = 'more-actions') {
   if (menuKind === 'regenerate') {
     return {
       triggerSelectors: [
+        '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#codex-icon-ellipsis-horizontal-light-16"])',
+        '.turn-action-controls button[aria-haspopup="menu"]:has(svg use[href$="#ellipsis-horizontal-light-16"])',
         'button[aria-label="More actions"][aria-haspopup="menu"]:has(svg use[href$="#codex-icon-ellipsis-horizontal-light-16"])',
         'button[aria-label="Switch model"]',
         'button[aria-label="Regenerate response"][aria-haspopup="menu"]',
@@ -2051,33 +2187,89 @@ export function captureRenderedThreadBottomBoundary(documentRef = document) {
     const style = view.getComputedStyle(element);
     const rect = element.getBoundingClientRect();
     return (
-      style.display !== 'none' &&
-      style.visibility !== 'hidden' &&
-      style.pointerEvents !== 'none' &&
-      rect.width > 0 &&
-      rect.height > 0
+      style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0
     );
   };
-  const nativeRoot = findRenderedThreadScrollRoot(documentRef);
+  const nativeRoot =
+    Array.from(documentRef.querySelectorAll('.thread-scroll-container')).find(isRendered) || null;
   const boundary =
     nativeRoot ||
     Array.from(documentRef.querySelectorAll('#thread-bottom, #thread-bottom-container')).find(
       isRendered,
     );
-  if (!boundary) return '';
+  if (boundary) {
+    const marker = boundary.cloneNode(false);
+    for (const attribute of Array.from(marker.attributes)) {
+      marker.removeAttribute(attribute.name);
+    }
+    if (nativeRoot) {
+      marker.setAttribute('class', 'thread-scroll-container');
+    } else {
+      const id = boundary.getAttribute('id');
+      if (!['thread-bottom', 'thread-bottom-container'].includes(id)) return '';
+      marker.setAttribute('id', id);
+    }
+    return marker.outerHTML;
+  }
 
-  const marker = boundary.cloneNode(false);
-  for (const attribute of Array.from(marker.attributes)) {
-    marker.removeAttribute(attribute.name);
+  // Match the production scroll resolver when ChatGPT has removed the named
+  // thread root: use a rendered, scrollable ancestor of the visible messages,
+  // then document.scrollingElement as its final fallback. The audit marker
+  // records which path was observed without copying page content or classes.
+  const messageSelectors = [
+    '[data-message-author-role="user"]',
+    '[data-user-message-bubble="true"]',
+    '[data-testid^="conversation-turn-"][data-turn="user"]',
+    '[data-chatgpt-search-unit-key$=":user"]',
+    '[data-message-author-role="assistant"]',
+    '[data-chatgpt-selection-message-id][data-chatgpt-selection-conversation-id]',
+    '[data-chatgpt-search-unit-key$=":assistant"]',
+  ];
+  const visibleMessages = Array.from(
+    new Set(
+      messageSelectors.flatMap((selector) => Array.from(documentRef.querySelectorAll(selector))),
+    ),
+  ).filter(isRendered);
+  const makeAuditMarker = (element, kind) => {
+    if (!isRendered(element)) return '';
+    const marker = element.cloneNode(false);
+    for (const attribute of Array.from(marker.attributes)) {
+      marker.removeAttribute(attribute.name);
+    }
+    marker.setAttribute('data-audit-thread-scroll-root', kind);
+    return marker.outerHTML;
+  };
+  if (visibleMessages.length > 0) {
+    let commonAncestor = visibleMessages[0];
+    for (const message of visibleMessages.slice(1)) {
+      while (commonAncestor && !commonAncestor.contains(message)) {
+        commonAncestor = commonAncestor.parentElement;
+      }
+    }
+    let container = commonAncestor;
+    while (container && container !== documentRef.documentElement) {
+      const style = view.getComputedStyle(container);
+      const hasScrollableOverflow = ['auto', 'overlay', 'scroll'].includes(style.overflowY);
+      if (
+        hasScrollableOverflow &&
+        container.scrollHeight > container.clientHeight &&
+        isRendered(container)
+      ) {
+        const marker = makeAuditMarker(container, 'conversation');
+        if (marker) return marker;
+      }
+      container = container.parentElement;
+    }
   }
-  if (nativeRoot) {
-    marker.setAttribute('class', 'thread-scroll-container');
-  } else {
-    const id = boundary.getAttribute('id');
-    if (!['thread-bottom', 'thread-bottom-container'].includes(id)) return '';
-    marker.setAttribute('id', id);
+  const pageRoot = documentRef.scrollingElement || documentRef.documentElement;
+  if (
+    visibleMessages.length > 0 &&
+    pageRoot?.scrollHeight > pageRoot?.clientHeight &&
+    isRendered(pageRoot)
+  ) {
+    return makeAuditMarker(pageRoot, 'document');
   }
-  return marker.outerHTML;
+  return '';
 }
 
 async function captureByType(page, captureType, state) {
@@ -2085,20 +2277,69 @@ async function captureByType(page, captureType, state) {
     return page.evaluate(() => document.body?.outerHTML || '');
   }
   if (captureType === 'thread-bottom') {
-    return page.evaluate(
-      ({ scrollRootFinderSource, boundaryCaptureSource }) => {
-        const findRenderedThreadScrollRoot = new Function(`return (${scrollRootFinderSource})`)();
-        const captureBoundary = new Function(
-          'findRenderedThreadScrollRoot',
-          `return (${boundaryCaptureSource})`,
-        )(findRenderedThreadScrollRoot);
-        return captureBoundary(document);
-      },
-      {
-        scrollRootFinderSource: findRenderedThreadScrollRoot.toString(),
-        boundaryCaptureSource: captureRenderedThreadBottomBoundary.toString(),
-      },
-    );
+    const html = await page.evaluate(captureRenderedThreadBottomBoundary);
+    if (html) return html;
+    const diagnostics = await page.evaluate(() => {
+      const selector = '.thread-scroll-container, #thread-bottom, #thread-bottom-container';
+      const candidates = Array.from(document.querySelectorAll(selector)).slice(0, 5);
+      return {
+        defaultViewAvailable: Boolean(document.defaultView),
+        htmlElementAvailable: Boolean(document.defaultView?.HTMLElement),
+        candidateCount: document.querySelectorAll(selector).length,
+        viewport: {
+          width: document.defaultView?.innerWidth || 0,
+          height: document.defaultView?.innerHeight || 0,
+        },
+        visibleConversationMessageCount: [
+          '[data-message-author-role="user"]',
+          '[data-user-message-bubble="true"]',
+          '[data-testid^="conversation-turn-"][data-turn="user"]',
+          '[data-chatgpt-search-unit-key$=":user"]',
+          '[data-message-author-role="assistant"]',
+          '[data-chatgpt-selection-message-id][data-chatgpt-selection-conversation-id]',
+          '[data-chatgpt-search-unit-key$=":assistant"]',
+        ]
+          .flatMap((messageSelector) => Array.from(document.querySelectorAll(messageSelector)))
+          .filter((element) => {
+            const style = getComputedStyle(element);
+            const rect = element.getBoundingClientRect();
+            return (
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              rect.width > 0 &&
+              rect.height > 0
+            );
+          }).length,
+        pageRoot: (() => {
+          const element = document.scrollingElement || document.documentElement;
+          const rect = element?.getBoundingClientRect?.();
+          return {
+            kind: element === document.body ? 'body' : 'document',
+            width: Math.round(rect?.width || 0),
+            height: Math.round(rect?.height || 0),
+            scrollHeight: element?.scrollHeight || 0,
+            clientHeight: element?.clientHeight || 0,
+            scrollable: Boolean(element && element.scrollHeight > element.clientHeight),
+          };
+        })(),
+        candidates: candidates.map((element) => {
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          return {
+            kind: element.classList.contains('thread-scroll-container')
+              ? 'thread-scroll-container'
+              : element.id || 'unknown-boundary',
+            connected: element.isConnected,
+            display: style.display,
+            visibility: style.visibility,
+            pointerEvents: style.pointerEvents,
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+          };
+        }),
+      };
+    });
+    throw new Error(`No rendered thread-bottom boundary was found: ${JSON.stringify(diagnostics)}`);
   }
   if (captureType === 'header-area') {
     return page.evaluate(() => {
@@ -2191,9 +2432,6 @@ function buildProbeCaptureMarkup(page, definition, { targetLocator = null } = {}
       codeboxContentSelectors,
       assistantContainerSelector,
       userMessageSelectors,
-      gptMenuTriggerSelector,
-      gptMenuItemIconSelectors,
-      gptOpenMenuSelector,
       composerToolItemSelector,
       composerControlFormSelector,
       nativeSendButtonSelector,
@@ -2263,71 +2501,6 @@ function buildProbeCaptureMarkup(page, definition, { targetLocator = null } = {}
         unique(visibleCodeBlocks())
           .map((node) => node.outerHTML)
           .join('');
-      const findGptMenuTrigger = () => {
-        const isPartlyVisibleAboveComposer = (node) => {
-          if (!node) return false;
-          const rect = node.getBoundingClientRect();
-          const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
-          const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
-          const inViewport =
-            rect.bottom > 0 &&
-            rect.right > 0 &&
-            rect.top < viewportHeight &&
-            rect.left < viewportWidth;
-          if (!inViewport) return false;
-
-          const composerContainer = document.getElementById('thread-bottom-container');
-          const composer =
-            composerContainer?.querySelector('.absolute.start-0.end-0.bottom-full.z-20') ||
-            composerContainer?.querySelector('form[data-type="unified-composer"]') ||
-            composerContainer?.querySelector('#composer-background') ||
-            document.querySelector('#composer-background') ||
-            document.querySelector('form[data-type="unified-composer"]');
-          const composerTop = composer?.getBoundingClientRect()?.top;
-          if (!Number.isFinite(composerTop)) return true;
-          if (
-            node.closest(
-              '#thread-bottom-container, #thread-bottom, form[data-type="unified-composer"], #composer-background',
-            )
-          ) {
-            return true;
-          }
-          return rect.bottom <= composerTop - 1;
-        };
-        const scopes = [
-          document.querySelector('#page-header'),
-          document.querySelector('#bottomBarContainer'),
-          document,
-        ];
-        for (const scope of scopes) {
-          if (!scope) continue;
-          const candidates = Array.from(scope.querySelectorAll(gptMenuTriggerSelector)).filter(
-            isPartlyVisibleAboveComposer,
-          );
-          if (!candidates.length) continue;
-          return candidates.length === 1 ? candidates[0] : null;
-        }
-        return null;
-      };
-      const getAssociatedGptMenu = (trigger) => {
-        if (!trigger) return null;
-        const triggerId = trigger.getAttribute('id') || '';
-        const controlledIds = (trigger.getAttribute('aria-controls') || '')
-          .split(/\s+/)
-          .filter(Boolean);
-        if (!triggerId && !controlledIds.length) return null;
-        return (
-          Array.from(document.querySelectorAll(gptOpenMenuSelector)).find((menu) => {
-            const menuId = menu.getAttribute('id') || '';
-            const labelledByIds = (menu.getAttribute('aria-labelledby') || '').split(/\s+/);
-            return (
-              (menuId && controlledIds.includes(menuId)) ||
-              (triggerId && labelledByIds.includes(triggerId))
-            );
-          }) || null
-        );
-      };
-
       if (targetRef === 'code-block-content') {
         const codeBlocks = serializeCodeBlocks();
         return codeBlocks ? wrapper(codeBlocks) : '';
@@ -2449,18 +2622,6 @@ function buildProbeCaptureMarkup(page, definition, { targetLocator = null } = {}
         );
         return controls.length === 1 ? wrapper(controls[0].outerHTML) : '';
       }
-      if (targetRef === 'new-gpt-conversation-item') {
-        const trigger = findGptMenuTrigger();
-        const menu = getAssociatedGptMenu(trigger);
-        if (!trigger || !menu || !isVisible(menu)) return '';
-        const item = gptMenuItemIconSelectors
-          .flatMap((selector) => Array.from(menu.querySelectorAll(selector)))
-          .map((node) =>
-            node.closest('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'),
-          )
-          .find((node) => node && isVisible(node));
-        return item ? wrapper(`${trigger.outerHTML}${item.outerHTML}`) : '';
-      }
       if (targetRef === 'chat-work-surface-toggle') {
         const radios = window.CSPModelPickerSelectors?.getNativeChatWorkSurfaceRadios?.(
           document,
@@ -2498,7 +2659,7 @@ function buildProbeCaptureMarkup(page, definition, { targetLocator = null } = {}
             (button.getAttribute('aria-expanded') === 'true' ||
               button.getAttribute('data-state') === 'open'),
         );
-        if (!openComposerButton) return '';
+        if (!openComposerButton && targetRef !== 'composer-study-action') return '';
         const studyGlyphTokens = [
           '#codex-icon-book-open-light-16',
           '#codex-icon-book-open-light-20',
@@ -2512,14 +2673,17 @@ function buildProbeCaptureMarkup(page, definition, { targetLocator = null } = {}
               ? candidate.matches(
                   'button[data-list-navigation-item="true"]:has(img[src*="deep_research_app/icon.png"])',
                 )
-              : Array.from(candidate.querySelectorAll('svg')).some((svg) =>
+              : candidate.getAttribute('data-list-navigation-item') === 'true' &&
+                Array.from(candidate.querySelectorAll('svg')).some((svg) =>
                   studyGlyphTokens.some((glyph) => String(svg.outerHTML || '').includes(glyph)),
                 ),
           );
         if (studyItems.length !== 1) return '';
         const item = studyItems[0];
-        // ChatGPT may portal the filtered Study row outside the Plus overlay.
-        // The unique open Plus control and exact Study glyph provide the scope.
+        // The filtered Study row can remain visible after activation even when
+        // ChatGPT omits open-state attributes from the Plus trigger. The
+        // verified blank-chat scope and unique list-navigation item with the
+        // observed Study glyph keep this capture narrow.
         return wrapper(item.outerHTML);
       }
       if (targetRef === 'cancel-dictation-button' || targetRef === 'dictate-start-button') {
@@ -2567,9 +2731,6 @@ function buildProbeCaptureMarkup(page, definition, { targetLocator = null } = {}
       codeboxContentSelectors: [...CODEBOX_CONTENT_SELECTORS],
       assistantContainerSelector: CODEBOX_VALIDATION_CONTAINER_SELECTOR,
       userMessageSelectors: [...USER_MESSAGE_SELECTORS],
-      gptMenuTriggerSelector: GPT_MENU_TRIGGER_SELECTOR,
-      gptMenuItemIconSelectors: [...GPT_MENU_ITEM_ICON_SELECTORS],
-      gptOpenMenuSelector: GPT_OPEN_MENU_SELECTOR,
       composerToolItemSelector: COMPOSER_TOOL_ITEM_CAPTURE_SELECTOR,
       composerControlFormSelector: NATIVE_COMPOSER_FORM_SELECTOR,
       nativeSendButtonSelector: NATIVE_COMPOSER_SEND_BUTTON_SELECTOR,
@@ -2651,9 +2812,70 @@ export async function captureSupplementalProbeArtifact(
       rawHtml = await buildProbeCaptureMarkup(page, definition);
     }
     if (!String(rawHtml || '').trim()) {
-      throw new Error(
-        `No matching ${definition.capture?.targetRef || 'probe'} fragment was found.`,
-      );
+      const targetRef = definition.capture?.targetRef || 'probe';
+      if (targetRef === 'composer-study-action') {
+        const diagnostics = await page.evaluate((itemSelector) => {
+          const isVisible = (node) => {
+            if (!(node instanceof HTMLElement) || node.hidden) return false;
+            const style = getComputedStyle(node);
+            const rect = node.getBoundingClientRect();
+            return (
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              rect.width > 0 &&
+              rect.height > 0
+            );
+          };
+          const openComposerButtons = Array.from(
+            document.querySelectorAll(
+              'form[data-thread-find-composer="true"] button[data-composer-navigation-target="add-context"], form[data-chatgpt-composer] button[data-composer-navigation-target="add-context"]',
+            ),
+          ).filter(
+            (button) =>
+              isVisible(button) &&
+              (button.getAttribute('aria-expanded') === 'true' ||
+                button.getAttribute('data-state') === 'open'),
+          );
+          const items = Array.from(document.querySelectorAll(itemSelector))
+            .filter(isVisible)
+            .slice(0, 20)
+            .map((item) => ({
+              tag: item.tagName.toLowerCase(),
+              role: item.getAttribute('role') || '',
+              listNavigationItem: item.getAttribute('data-list-navigation-item') === 'true',
+              svgSymbols: Array.from(item.querySelectorAll('svg use'))
+                .map((use) =>
+                  String(use.getAttribute('href') || use.getAttribute('xlink:href') || '')
+                    .split('#')
+                    .pop(),
+                )
+                .filter(Boolean)
+                .slice(0, 4),
+              pathPrefixes: Array.from(item.querySelectorAll('svg path'))
+                .map((path) => String(path.getAttribute('d') || '').slice(0, 28))
+                .filter(Boolean)
+                .slice(0, 4),
+              imageSources: Array.from(item.querySelectorAll('img'))
+                .map((image) =>
+                  String(image.getAttribute('src') || '')
+                    .split('/')
+                    .slice(-2)
+                    .join('/'),
+                )
+                .filter(Boolean)
+                .slice(0, 2),
+            }));
+          return {
+            openComposerButtonCount: openComposerButtons.length,
+            visibleComposerItemCount: items.length,
+            items,
+          };
+        }, COMPOSER_TOOL_ITEM_CAPTURE_SELECTOR);
+        throw new Error(
+          `No matching composer-study-action fragment was found. Menu structure: ${JSON.stringify(diagnostics)}`,
+        );
+      }
+      throw new Error(`No matching ${targetRef} fragment was found.`);
     }
     return buildArtifactRecord(definition, 'captured', rawHtml);
   } catch (error) {
@@ -2729,6 +2951,12 @@ export async function runWideScrapeWithPlaywright(page, context, options = {}) {
     }
     let restoreViewportSize = null;
     try {
+      if (definition.stateId === 'topbar-bottom-disabled-thread-bottom') {
+        await ensureAuditOwnedFixtureForConversationCapture(page, {
+          fixtureUrl,
+          fixtureOwnership: options.fixtureOwnership,
+        });
+      }
       await closeOpenMenus(page);
       await closeConfigureDialog(page);
       await page.waitForTimeout(250);
@@ -2889,7 +3117,7 @@ export async function runWideScrapeWithPlaywright(page, context, options = {}) {
 }
 
 export async function verifyExtensionRuntimeReachable(context, options = {}) {
-  const extensionId = await getExtensionId(context, options);
+  const extensionId = requireExtensionId(await getExtensionId(context, options));
   await waitAroundExtensionPageAction();
   const extensionPage = await context.newPage();
   try {
@@ -2988,13 +3216,14 @@ export async function refreshModelCatalogForValidation(page, context, _options =
   }
 }
 
-async function readExtensionSyncStorage(context, extensionId, keys) {
+export async function readExtensionSyncStorage(context, extensionId, keys) {
+  const resolvedExtensionId = requireExtensionId(extensionId);
   await waitAroundExtensionPageAction();
   const extensionPage = await context.newPage();
   try {
     await waitAroundExtensionPageAction();
     await extensionPage.goto(
-      `chrome-extension://${extensionId}/popup.html?playwrightProbe=storage`,
+      `chrome-extension://${resolvedExtensionId}/popup.html?playwrightProbe=storage`,
       {
         waitUntil: 'domcontentloaded',
         timeout: 5000,
@@ -3026,13 +3255,14 @@ async function readExtensionSyncStorage(context, extensionId, keys) {
   }
 }
 
-async function mutateExtensionSyncStorage(context, extensionId, operation) {
+export async function mutateExtensionSyncStorage(context, extensionId, operation) {
+  const resolvedExtensionId = requireExtensionId(extensionId);
   await waitAroundExtensionPageAction();
   const extensionPage = await context.newPage();
   try {
     await waitAroundExtensionPageAction();
     await extensionPage.goto(
-      `chrome-extension://${extensionId}/popup.html?playwrightProbe=storage`,
+      `chrome-extension://${resolvedExtensionId}/popup.html?playwrightProbe=storage`,
       {
         waitUntil: 'domcontentloaded',
         timeout: 5000,
@@ -3071,96 +3301,6 @@ async function mutateExtensionSyncStorage(context, extensionId, operation) {
     await extensionPage.close().catch(() => {});
     await waitAroundExtensionPageAction();
   }
-}
-
-function findGptMenuTriggerSelection({ triggerSelector }) {
-  const isPartlyVisibleAboveComposer = (node) => {
-    if (!node) return false;
-    const rect = node.getBoundingClientRect();
-    const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
-    const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
-    const inViewport =
-      rect.bottom > 0 && rect.right > 0 && rect.top < viewportHeight && rect.left < viewportWidth;
-    if (!inViewport) return false;
-
-    const composerContainer = document.getElementById('thread-bottom-container');
-    const composer =
-      composerContainer?.querySelector('.absolute.start-0.end-0.bottom-full.z-20') ||
-      composerContainer?.querySelector('form[data-type="unified-composer"]') ||
-      composerContainer?.querySelector('#composer-background') ||
-      document.querySelector('#composer-background') ||
-      document.querySelector('form[data-type="unified-composer"]');
-    const composerTop = composer?.getBoundingClientRect()?.top;
-    if (!Number.isFinite(composerTop)) return true;
-    if (
-      node.closest(
-        '#thread-bottom-container, #thread-bottom, form[data-type="unified-composer"], #composer-background',
-      )
-    ) {
-      return true;
-    }
-    return rect.bottom <= composerTop - 1;
-  };
-  const scopes = [
-    { selector: '#page-header', element: document.querySelector('#page-header') },
-    { selector: '#bottomBarContainer', element: document.querySelector('#bottomBarContainer') },
-    { selector: '', element: document },
-  ];
-  for (const scope of scopes) {
-    if (!scope.element) continue;
-    const matches = Array.from(scope.element.querySelectorAll(triggerSelector));
-    const visible = matches.filter(isPartlyVisibleAboveComposer);
-    if (!visible.length) continue;
-    if (visible.length !== 1) return null;
-    return { scopeSelector: scope.selector, index: matches.indexOf(visible[0]) };
-  }
-  return null;
-}
-
-function isAssociatedGptMenuReady({
-  triggerSelector,
-  menuSelector,
-  iconSelectors,
-  scopeSelector,
-  triggerIndex,
-}) {
-  const scope = scopeSelector ? document.querySelector(scopeSelector) : document;
-  if (!scope) return false;
-  const trigger = Array.from(scope.querySelectorAll(triggerSelector))[triggerIndex];
-  if (!trigger) return false;
-  const triggerId = trigger.getAttribute('id') || '';
-  const controlledIds = (trigger.getAttribute('aria-controls') || '').split(/\s+/).filter(Boolean);
-  if (!triggerId && !controlledIds.length) return false;
-  return Array.from(document.querySelectorAll(menuSelector)).some((menu) => {
-    const menuId = menu.getAttribute('id') || '';
-    const labelledByIds = (menu.getAttribute('aria-labelledby') || '').split(/\s+/);
-    const associated =
-      (menuId && controlledIds.includes(menuId)) ||
-      (triggerId && labelledByIds.includes(triggerId));
-    return associated && iconSelectors.some((selector) => menu.querySelector(selector));
-  });
-}
-
-export async function openGptMenuForProbeState(page) {
-  const triggerSelector = GPT_MENU_TRIGGER_SELECTOR;
-  const triggerSelection = await page.evaluate(findGptMenuTriggerSelection, { triggerSelector });
-  if (!triggerSelection) {
-    throw new Error('Could not find the existing GPT header menu trigger.');
-  }
-  const readinessOptions = {
-    triggerSelector,
-    menuSelector: GPT_OPEN_MENU_SELECTOR,
-    iconSelectors: [...GPT_MENU_ITEM_ICON_SELECTORS],
-    scopeSelector: triggerSelection.scopeSelector,
-    triggerIndex: triggerSelection.index,
-  };
-  if (await page.evaluate(isAssociatedGptMenuReady, readinessOptions)) return;
-
-  const triggerLocator = triggerSelection.scopeSelector
-    ? page.locator(triggerSelection.scopeSelector).locator(triggerSelector)
-    : page.locator(triggerSelector);
-  await triggerLocator.nth(triggerSelection.index).click();
-  await page.waitForFunction(isAssociatedGptMenuReady, readinessOptions, { timeout: 5000 });
 }
 
 async function applyProbeStateStep(page, step, state) {
@@ -3217,10 +3357,6 @@ async function applyProbeStateStep(page, step, state) {
   }
   if (step.type === 'open-composer-plus-menu') {
     state.latestMenuHtml = await openComposerPlusMenu(page);
-    return;
-  }
-  if (step.type === 'open-gpt-menu') {
-    await openGptMenuForProbeState(page);
     return;
   }
   throw new Error(`Unsupported live probe state step: ${step.type}`);
@@ -3450,7 +3586,9 @@ function normalizeComposerText(value) {
 }
 
 function isComposerTextBlank(value) {
-  return !normalizeComposerText(value).trim();
+  return !normalizeComposerText(value)
+    .replace(/\u200b|\u200c|\u200d|\ufeff/gi, '')
+    .trim();
 }
 
 function isChatGptRootPageUrl(value) {
@@ -3531,33 +3669,45 @@ async function readComposerState(composer) {
   const state = await composer.evaluate((element) => {
     const tagName = String(element?.tagName || '').toLowerCase();
     const isFormControl = tagName === 'input' || tagName === 'textarea';
+    const systemSelectionSelector =
+      '[data-inline-selection-pill][data-system-hint-type], [data-prompt-link-href="app://connector_openai_deep_research"][data-appearance="inline-mention"]';
     const searchPillSelector =
       '[data-inline-selection-pill][data-system-hint-type="search"][data-system-hint-label="Web search"]';
     const supportsTreeInspection =
       !isFormControl &&
       typeof element?.cloneNode === 'function' &&
       typeof element?.querySelectorAll === 'function';
+    const hasSystemSelection =
+      supportsTreeInspection && element.querySelectorAll(systemSelectionSelector).length > 0;
     const hasWebSearchSelectionPill =
       supportsTreeInspection && element.querySelectorAll(searchPillSelector).length === 1;
     const textElement = supportsTreeInspection ? element.cloneNode(true) : element;
-    if (hasWebSearchSelectionPill) {
-      textElement.querySelectorAll(searchPillSelector).forEach((pill) => {
-        pill.remove();
+    if (hasSystemSelection) {
+      textElement.querySelectorAll(systemSelectionSelector).forEach((selection) => {
+        selection.remove();
       });
     }
+    const textContent = isFormControl ? null : (textElement.textContent ?? '');
+    const renderedText = isFormControl ? textElement.value : (textElement.innerText ?? '');
+    const renderedTextIsBlank = !String(renderedText)
+      .replace(/\u200b|\u200c|\u200d|\ufeff/gi, '')
+      .trim();
     return {
       isFormControl,
+      hasSystemSelection,
       hasWebSearchSelectionPill,
       text: isFormControl
         ? textElement.value
-        : (textElement.innerText ?? textElement.textContent ?? ''),
-      textContent: isFormControl ? null : (textElement.textContent ?? ''),
+        : textContent === '' && renderedTextIsBlank
+          ? renderedText
+          : textContent,
+      textContent,
     };
   });
   return {
     ...state,
     text:
-      state.hasWebSearchSelectionPill && isComposerTextBlank(state.text)
+      state.hasSystemSelection && isComposerTextBlank(state.text)
         ? ''
         : normalizeComposerText(state.text),
     textContent: state.textContent === null ? null : normalizeComposerText(state.textContent),
@@ -3680,9 +3830,43 @@ export async function clearComposerDraftForBlankHomeAudit(
     if (!composer) {
       return finish('failed', 'No visible composer was available for blank-home preparation.');
     }
-    const beforeText = await readComposerText(composer);
+    const beforeState = await readComposerState(composer);
+    const beforeText = beforeState.text;
     if (beforeText === '') {
       return finish('clean', 'No composer draft content was present.');
+    }
+    if (isComposerTextBlank(beforeText)) {
+      if (beforeState.hasSystemSelection) {
+        return finish(
+          'clean',
+          'Only noneditable system-selection controls and blank formatting were present; they were preserved.',
+        );
+      }
+      try {
+        await clearStructurallyBlankComposer(page, composer, beforeText);
+      } catch {
+        return finish(
+          'conflict',
+          'The composer changed while blank structural whitespace was being cleared; the draft was preserved.',
+        );
+      }
+      const afterSnapshot = await captureLiveProbeSemanticSnapshot(page, null);
+      if (
+        !isChatGptRootPageUrl(afterSnapshot.url) ||
+        afterSnapshot.userMessageCount ||
+        afterSnapshot.assistantMessageCount ||
+        afterSnapshot.composerHasText
+      ) {
+        return finish(
+          'conflict',
+          'ChatGPT home changed during structural-whitespace cleanup; retry blank-home preparation.',
+        );
+      }
+      activeOwnedComposerDraftByPage.delete(page);
+      return finish('cleared', 'Only structural whitespace in the blank composer was cleared.');
+    }
+    if (!OWNED_AUDIT_DRAFT_TEXTS.has(beforeText)) {
+      return finish('preserved', 'Composer text is outside the audit-owned draft allowlist.');
     }
 
     await composer.click({ force: true, timeout: 5000 });
@@ -4080,11 +4264,12 @@ async function selectThinkingEffortExtendedForProbe(page) {
 }
 
 export async function prepareComposerDraftMessageProbeState(page, fixtureUrl, options = {}) {
-  const { checkpoint, persistCheckpoint } = options;
+  const { checkpoint, persistCheckpoint, shortcuts = [], activeShortcutCodes = {} } = options;
   const blankNewChatProvenance = await prepareNewConversationProbeState(page, fixtureUrl, {
     diagnosticCheckpoint: checkpoint,
     diagnosticPersistCheckpoint: persistCheckpoint,
   });
+  await clearKnownWebSearchSelectionForComposerProbe(page, shortcuts, activeShortcutCodes);
   await markProbeDiagnosticStage(
     checkpoint,
     persistCheckpoint,
@@ -4097,7 +4282,70 @@ export async function prepareComposerDraftMessageProbeState(page, fixtureUrl, op
     persistCheckpoint,
     'composer-draft-message.send-ready',
   );
-  await waitForEnabledButton(page, SEND_BUTTON_SELECTORS);
+  try {
+    await waitForEnabledButton(page, SEND_BUTTON_SELECTORS);
+  } catch (error) {
+    const diagnostics = await page.evaluate(
+      ({ sendSelectors, composerSelectors }) => {
+        const isVisible = (element) => {
+          if (!(element instanceof HTMLElement)) return false;
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          return (
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            style.pointerEvents !== 'none' &&
+            rect.width > 0 &&
+            rect.height > 0
+          );
+        };
+        const candidates = [
+          ...new Set(
+            sendSelectors.flatMap((selector) => Array.from(document.querySelectorAll(selector))),
+          ),
+        ];
+        const visibleCandidates = candidates.filter(isVisible);
+        const composers = Array.from(
+          document.querySelectorAll(composerSelectors.join(', ')),
+        ).filter(isVisible);
+        const composer = composers[0] || null;
+        const selectionSelector =
+          '[data-inline-selection-pill][data-system-hint-type], [data-prompt-link-href="app://connector_openai_deep_research"][data-appearance="inline-mention"]';
+        const textClone = composer?.cloneNode(true) || null;
+        if (textClone) {
+          textClone.querySelectorAll(selectionSelector).forEach((selection) => {
+            selection.remove();
+          });
+        }
+        const composerText = String(textClone?.textContent ?? textClone?.innerText ?? '').replace(
+          /\u200b|\u200c|\u200d|\ufeff/gi,
+          '',
+        );
+        return {
+          visibleComposerCount: composers.length,
+          candidateSendButtonCount: candidates.length,
+          visibleSendButtonCount: visibleCandidates.length,
+          enabledSendButtonCount: visibleCandidates.filter(
+            (button) => button instanceof HTMLButtonElement && !button.disabled,
+          ).length,
+          composerHasText: Boolean(composerText.trim()),
+          composerTextLength: composerText.length,
+          composerSearchPillCount: composer
+            ? composer.querySelectorAll(
+                '[data-inline-selection-pill][data-system-hint-type="search"][data-system-hint-label="Web search"]',
+              ).length
+            : 0,
+        };
+      },
+      {
+        sendSelectors: [...SEND_BUTTON_SELECTORS],
+        composerSelectors: [...COMPOSER_TEXTBOX_SELECTORS],
+      },
+    );
+    throw new Error(
+      `${error?.message || String(error)} Send readiness: ${JSON.stringify(diagnostics)}`,
+    );
+  }
   return blankNewChatProvenance;
 }
 
@@ -4115,7 +4363,7 @@ export async function prepareInFlightMessageProbeState(page, fixtureUrl, options
   );
   await selectThinkingEffortExtendedForProbe(page).catch(() => {});
   await markProbeDiagnosticStage(checkpoint, persistCheckpoint, 'in-flight-message.set-text');
-  await setComposerText(page, SIDE_EFFECT_MESSAGE_TEXT);
+  await setComposerText(page, STOP_PROBE_MESSAGE_TEXT);
   await markProbeDiagnosticStage(checkpoint, persistCheckpoint, 'in-flight-message.send');
   await clickEnabledButton(page, SEND_BUTTON_SELECTORS);
   await markProbeDiagnosticStage(
@@ -4137,42 +4385,138 @@ async function waitForLatestUserTurn(page) {
   );
 }
 
-async function waitForCommittedUserTurn(page, { minimumCount = 1, previousHash = '' } = {}) {
-  await page.waitForFunction(
-    ({ minimumCount, previousHash, selectors, composerTextReaderSource }) => {
-      const messages =
-        selectors
-          .map((selector) => Array.from(document.querySelectorAll(selector)))
-          .find((matches) => matches.length) || [];
-      const latestRawText = messages.at(-1)?.textContent || '';
-      const latestText = latestRawText.trim();
-      const composer = document.querySelector(
-        '#prompt-textarea, textarea, [role="textbox"], [contenteditable="true"]',
-      );
-      const readComposerText = new Function(`return (${composerTextReaderSource})`)();
-      const composerText = composer ? readComposerText(composer) : '';
-      const hashText = (value) => {
-        let hash = 2166136261;
-        for (let index = 0; index < value.length; index += 1) {
-          hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
+export async function waitForCommittedUserTurn(page, { minimumCount = 1, previousHash = '' } = {}) {
+  try {
+    await page.waitForFunction(
+      ({ minimumCount, previousHash, selectors }) => {
+        const messages =
+          selectors
+            .map((selector) => Array.from(document.querySelectorAll(selector)))
+            .find((matches) => matches.length) || [];
+        const latestRawText = messages.at(-1)?.textContent || '';
+        const latestText = latestRawText.trim();
+        const composer = document.querySelector(
+          '#prompt-textarea, textarea, [role="textbox"], [contenteditable="true"]',
+        );
+        let composerText = '';
+        if (composer instanceof HTMLInputElement || composer instanceof HTMLTextAreaElement) {
+          composerText = composer.value;
+        } else if (composer instanceof HTMLElement) {
+          const systemSelectionSelector =
+            '[data-inline-selection-pill][data-system-hint-type], [data-prompt-link-href="app://connector_openai_deep_research"][data-appearance="inline-mention"]';
+          const selections = composer.querySelectorAll(systemSelectionSelector);
+          const textElement = selections.length ? composer.cloneNode(true) : composer;
+          if (selections.length) {
+            textElement.querySelectorAll(systemSelectionSelector).forEach((selection) => {
+              selection.remove();
+            });
+          }
+          composerText = textElement.textContent ?? textElement.innerText ?? '';
+          if (
+            selections.length &&
+            !String(composerText)
+              .replace(/\u200b|\u200c|\u200d|\ufeff/gi, '')
+              .trim()
+          ) {
+            composerText = '';
+          }
         }
-        return `${value.length}:${(hash >>> 0).toString(16)}`;
-      };
-      return (
-        messages.length >= minimumCount &&
-        Boolean(latestText) &&
-        hashText(latestRawText) !== previousHash &&
-        !String(composerText).trim()
-      );
-    },
-    {
-      minimumCount,
-      previousHash,
-      selectors: [...USER_MESSAGE_SELECTORS],
-      composerTextReaderSource: readComposerTextForSemanticProof.toString(),
-    },
-    { timeout: 20000 },
-  );
+        const hashText = (value) => {
+          let hash = 2166136261;
+          for (let index = 0; index < value.length; index += 1) {
+            hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
+          }
+          return `${value.length}:${(hash >>> 0).toString(16)}`;
+        };
+        return (
+          messages.length >= minimumCount &&
+          Boolean(latestText) &&
+          hashText(latestRawText) !== previousHash &&
+          !String(composerText).trim()
+        );
+      },
+      {
+        minimumCount,
+        previousHash,
+        selectors: [...USER_MESSAGE_SELECTORS],
+      },
+      { timeout: 20000 },
+    );
+  } catch (error) {
+    const diagnostics = await page
+      .evaluate(
+        ({ messageSelectors, composerSelectors, sendSelectors }) => {
+          const uniqueMatches = (selectors) =>
+            Array.from(
+              new Set(
+                selectors.flatMap((selector) => Array.from(document.querySelectorAll(selector))),
+              ),
+            );
+          const isVisible = (element) => {
+            if (!(element instanceof HTMLElement)) return false;
+            const style = getComputedStyle(element);
+            const rect = element.getBoundingClientRect();
+            return (
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              rect.width > 0 &&
+              rect.height > 0
+            );
+          };
+          const messages = uniqueMatches(messageSelectors);
+          const composers = uniqueMatches(composerSelectors).filter(isVisible);
+          const composer = composers[0] || null;
+          const selectionSelector =
+            '[data-inline-selection-pill][data-system-hint-type], [data-prompt-link-href="app://connector_openai_deep_research"][data-appearance="inline-mention"]';
+          const systemSelectionCount = composer
+            ? composer.querySelectorAll(selectionSelector).length
+            : 0;
+          const textClone =
+            composer instanceof HTMLElement && systemSelectionCount > 0
+              ? composer.cloneNode(true)
+              : composer;
+          if (textClone instanceof HTMLElement && systemSelectionCount > 0) {
+            textClone.querySelectorAll(selectionSelector).forEach((selection) => {
+              selection.remove();
+            });
+          }
+          let composerText = '';
+          if (textClone instanceof HTMLInputElement || textClone instanceof HTMLTextAreaElement) {
+            composerText = textClone.value;
+          } else if (textClone instanceof HTMLElement) {
+            composerText = textClone.textContent ?? textClone.innerText ?? '';
+          }
+          composerText = String(composerText).replace(/\u200b|\u200c|\u200d|\ufeff/gi, '');
+          if (systemSelectionCount > 0 && !composerText.trim()) composerText = '';
+          const sendButtons = uniqueMatches(sendSelectors).filter(isVisible);
+          return {
+            userMessageCount: messages.length,
+            latestUserMessageTextLength: String(messages.at(-1)?.textContent || '').trim().length,
+            visibleComposerCount: composers.length,
+            composerTextLength: composerText.length,
+            composerHasText: Boolean(composerText.trim()),
+            systemSelectionCount,
+            composerFocused: Boolean(
+              composer &&
+                (document.activeElement === composer || composer.contains(document.activeElement)),
+            ),
+            visibleSendButtonCount: sendButtons.length,
+            enabledSendButtonCount: sendButtons.filter(
+              (button) => button instanceof HTMLButtonElement && !button.disabled,
+            ).length,
+          };
+        },
+        {
+          messageSelectors: [...USER_MESSAGE_SELECTORS],
+          composerSelectors: [...COMPOSER_TEXTBOX_SELECTORS],
+          sendSelectors: [...SEND_BUTTON_SELECTORS],
+        },
+      )
+      .catch(() => ({ available: false }));
+    throw new Error(
+      `${error?.message || String(error)} Committed-turn state: ${JSON.stringify(diagnostics)}`,
+    );
+  }
 }
 
 async function waitForAssistantResponseCompletion(
@@ -4614,7 +4958,15 @@ async function prepareExistingAuditOwnedConversationForNewChat(
   await markProbeDiagnosticStage(checkpoint, persistCheckpoint, 'newconv.source-route-ready');
   await waitForFixtureConversationReady(page, 30000, { fixtureUrl: parsedFixture.fixtureUrl });
   await markProbeDiagnosticStage(checkpoint, persistCheckpoint, 'newconv.source-turns-ready');
-  await waitForAuditOwnedFixtureContent(page, parsedFixture.fixtureUrl);
+  try {
+    await waitForAuditOwnedFixtureContent(page, parsedFixture.fixtureUrl);
+  } catch (error) {
+    const snapshot = await captureLiveProbeSemanticSnapshot(page, null).catch(() => null);
+    if (!snapshot) throw error;
+    throw new Error(
+      `New Conversation source hydration timed out [totalTurns=${snapshot.messageCount}; userTurns=${snapshot.userMessageCount}; assistantTurns=${snapshot.assistantMessageCount}; composerVisible=${snapshot.hasComposer}; composerBlank=${!snapshot.composerHasText}].`,
+    );
+  }
   const snapshot = await captureLiveProbeSemanticSnapshot(page, null);
   if (
     snapshot.url !== parsedFixture.fixtureUrl ||
@@ -4625,7 +4977,7 @@ async function prepareExistingAuditOwnedConversationForNewChat(
     snapshot.composerHasText
   ) {
     throw new Error(
-      'New Conversation requires the verified audit-owned conversation to retain at least two user and two assistant turns with an empty composer.',
+      `New Conversation source gate failed [routeMatches=${snapshot.url === parsedFixture.fixtureUrl}; totalTurns=${snapshot.messageCount}; userTurns=${snapshot.userMessageCount}; assistantTurns=${snapshot.assistantMessageCount}; composerVisible=${snapshot.hasComposer}; composerBlank=${!snapshot.composerHasText}].`,
     );
   }
   await markProbeDiagnosticStage(checkpoint, persistCheckpoint, 'newconv.source-proof');
@@ -4967,7 +5319,14 @@ async function prepareDictationActiveProbeState(page, fixtureUrl) {
 export async function prepareComposerStudySearchProbeState(
   page,
   fixtureUrl,
-  { checkpoint, persistCheckpoint, query = '@study', actionId = 'shortcutKeyStudy' } = {},
+  {
+    checkpoint,
+    persistCheckpoint,
+    query = '@study',
+    actionId = 'shortcutKeyStudy',
+    shortcuts = [],
+    activeShortcutCodes = {},
+  } = {},
 ) {
   await markProbeDiagnosticStage(checkpoint, persistCheckpoint, 'study.blank-home-preparation');
   const blankNewChatProvenance = await prepareNewConversationProbeState(page, fixtureUrl, {
@@ -4979,6 +5338,7 @@ export async function prepareComposerStudySearchProbeState(
   const composerMode = await ensureChatModeForComposerToolProbe(page);
   if (checkpoint?.currentCase) checkpoint.currentCase.composerMode = composerMode;
   await persistCheckpoint?.();
+  await clearKnownWebSearchSelectionForComposerProbe(page, shortcuts, activeShortcutCodes);
   const structurePreparation = await prepareStructurallyBlankComposerForMenu(page);
   if (checkpoint?.currentCase) {
     checkpoint.currentCase.studyComposerStructure = structurePreparation.status;
@@ -5123,9 +5483,15 @@ async function isViewportProbeTargetReached(page, target) {
   );
 }
 
-async function isDomStateProbeTargetReached(page, target) {
+export async function isDomStateProbeTargetReached(page, target) {
   return page.evaluate(
-    ({ targetId, codeboxSelectors, scrollContainerResolverSource, scrollMetricsSource }) => {
+    ({
+      targetId,
+      codeboxSelectors,
+      scrollContainerResolverSource,
+      scrollMetricsSource,
+      messageScrollMinDeltaPx,
+    }) => {
       const resolveScrollContainer = new Function(`return (${scrollContainerResolverSource})`)();
       const container = resolveScrollContainer();
       const readScrollMetrics = new Function(`return (${scrollMetricsSource})`)();
@@ -5135,13 +5501,13 @@ async function isDomStateProbeTargetReached(page, target) {
       if (targetId === 'message-scroll-up-delta') {
         return (
           Number.isFinite(start.top) &&
-          (start.top - currentTop >= MESSAGE_SCROLL_MIN_DELTA_PX || currentTop <= 40)
+          (start.top - currentTop >= messageScrollMinDeltaPx || currentTop <= 40)
         );
       }
       if (targetId === 'message-scroll-down-delta') {
         return (
           Number.isFinite(start.top) &&
-          (currentTop - start.top >= MESSAGE_SCROLL_MIN_DELTA_PX ||
+          (currentTop - start.top >= messageScrollMinDeltaPx ||
             (Number.isFinite(start.max) && start.max - currentTop <= 40))
         );
       }
@@ -5219,6 +5585,7 @@ async function isDomStateProbeTargetReached(page, target) {
       codeboxSelectors: [...CODEBOX_CONTENT_SELECTORS],
       scrollContainerResolverSource: LIVE_PROBE_SCROLL_CONTAINER_RESOLVER_SOURCE,
       scrollMetricsSource: LIVE_PROBE_SCROLL_METRICS_SOURCE,
+      messageScrollMinDeltaPx: MESSAGE_SCROLL_MIN_DELTA_PX,
     },
   );
 }
@@ -5908,19 +6275,6 @@ function isModelPhaseShortcut(shortcut) {
   return (shortcut.targetIds || []).some((targetId) => String(targetId).startsWith('model-'));
 }
 
-async function prepareGptConversationProbeState(page, fixtureUrl) {
-  await waitBeforeBrowserRequest();
-  await page.goto(fixtureUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
-  await waitForFixtureConversationReady(page, 15000, { fixtureUrl });
-  await closeOpenMenus(page);
-  await closeTransientUi(page);
-  await page.waitForFunction(
-    () => Boolean(document.querySelector('#page-header') || document.querySelector('main')),
-    undefined,
-    { timeout: 15000 },
-  );
-}
-
 async function installLiveProbeObserver(page, options = {}) {
   await page.evaluate(
     ({ preventDefault }) => {
@@ -6042,6 +6396,37 @@ async function readLiveProbeObserver(page) {
   });
 }
 
+export async function readLiveProbeKeyboardEvidence(page, expectedCode) {
+  return page
+    .evaluate((code) => {
+      const keydowns = window.__CGCSP_LIVE_SHORTCUT_PROBE__?.state?.keydowns || [];
+      const matchingKeydowns = keydowns.filter((event) => event.code === code);
+      const event = matchingKeydowns.at(-1);
+      return {
+        observerAvailable: Boolean(window.__CGCSP_LIVE_SHORTCUT_PROBE__),
+        observedKeydownCount: keydowns.length,
+        observedKeydownCodes: keydowns
+          .slice(-8)
+          .map((keydown) => keydown.code || '')
+          .filter(Boolean),
+        matchingKeydownCount: matchingKeydowns.length,
+        keydown: event
+          ? {
+              key: event.key,
+              code: event.code,
+              altKey: event.altKey === true,
+              ctrlKey: event.ctrlKey === true,
+              metaKey: event.metaKey === true,
+              shiftKey: event.shiftKey === true,
+              isTrusted: event.isTrusted === true,
+              defaultPrevented: event.defaultPrevented === true,
+            }
+          : null,
+      };
+    }, expectedCode)
+    .catch(() => ({ observerAvailable: false, matchingKeydownCount: 0, keydown: null }));
+}
+
 async function cleanupLiveProbeObserver(page) {
   await page
     .evaluate(() => {
@@ -6088,38 +6473,145 @@ export function findRenderedProbeMessageNodes(selectors) {
   return [];
 }
 
-// A selected mode pill is noneditable, but its visible label is included in
-// contenteditable.innerText. Ignore only the observed Web search pill when
-// deciding whether the user has a draft; preserve all other composer text.
+// Selected app/tool controls are noneditable, but their labels can appear in
+// contenteditable text. Ignore those controls while preserving user-authored text.
 export function readComposerTextForSemanticProof(element) {
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
     return element.value;
   }
   if (!(element instanceof HTMLElement)) return '';
-  const searchPillSelector =
-    '[data-inline-selection-pill][data-system-hint-type="search"][data-system-hint-label="Web search"]';
-  const pills = element.querySelectorAll(searchPillSelector);
-  if (pills.length !== 1) return element.innerText || element.textContent || '';
-  const clone = element.cloneNode(true);
-  clone.querySelectorAll(searchPillSelector).forEach((pill) => {
-    pill.remove();
-  });
-  return clone.innerText || clone.textContent || '';
+  const systemSelectionSelector =
+    '[data-inline-selection-pill][data-system-hint-type], [data-prompt-link-href="app://connector_openai_deep_research"][data-appearance="inline-mention"]';
+  const selections = element.querySelectorAll(systemSelectionSelector);
+  const textElement = selections.length ? element.cloneNode(true) : element;
+  if (selections.length) {
+    textElement.querySelectorAll(systemSelectionSelector).forEach((selection) => {
+      selection.remove();
+    });
+  }
+  const text = textElement.textContent ?? textElement.innerText ?? '';
+  if (
+    selections.length &&
+    !String(text)
+      .replace(/\u200b|\u200c|\u200d|\ufeff/gi, '')
+      .trim()
+  ) {
+    return '';
+  }
+  return text;
 }
 
 export async function waitForVerifiedBlankConversationAfterShortcut(
   page,
   sourceUrl,
   timeout = 15000,
+  {
+    clearAuditOwnedDraft = false,
+    checkpoint,
+    persistCheckpoint,
+    scope = 'shortcut-blank-home-postcondition',
+  } = {},
 ) {
+  if (clearAuditOwnedDraft) {
+    await page.waitForFunction(
+      ({ sourceUrl, composerSelectors, userMessageSelectors, assistantMessageSelectors }) => {
+        const isRendered = (node) => {
+          if (!(node instanceof HTMLElement)) return false;
+          const rect = node.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return false;
+          for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+            const style = getComputedStyle(ancestor);
+            if (
+              ancestor.hidden ||
+              ancestor.hasAttribute('inert') ||
+              ancestor.getAttribute('aria-hidden') === 'true' ||
+              style.display === 'none' ||
+              style.visibility === 'hidden' ||
+              style.visibility === 'collapse'
+            ) {
+              return false;
+            }
+          }
+          return true;
+        };
+        const countRendered = (selectors) => {
+          for (const selector of selectors) {
+            const nodes = Array.from(document.querySelectorAll(selector)).filter(isRendered);
+            if (nodes.length) return new Set(nodes).size;
+          }
+          return 0;
+        };
+        let currentUrl;
+        try {
+          currentUrl = new URL(window.location.href);
+        } catch {
+          return false;
+        }
+        if (
+          window.location.href === sourceUrl ||
+          currentUrl.origin !== 'https://chatgpt.com' ||
+          currentUrl.username ||
+          currentUrl.password ||
+          currentUrl.pathname !== '/' ||
+          currentUrl.search ||
+          currentUrl.hash
+        ) {
+          return false;
+        }
+        const hasVisibleComposer = composerSelectors
+          .flatMap((selector) => Array.from(document.querySelectorAll(selector)))
+          .some((node) => {
+            if (!(node instanceof HTMLElement)) return false;
+            const style = getComputedStyle(node);
+            const rect = node.getBoundingClientRect();
+            return (
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              style.pointerEvents !== 'none' &&
+              rect.width > 0 &&
+              rect.height > 0
+            );
+          });
+        return (
+          hasVisibleComposer &&
+          countRendered(userMessageSelectors) === 0 &&
+          countRendered(assistantMessageSelectors) === 0
+        );
+      },
+      {
+        sourceUrl,
+        composerSelectors: [...COMPOSER_TEXTBOX_SELECTORS],
+        userMessageSelectors: [...USER_MESSAGE_SELECTORS],
+        assistantMessageSelectors: [...ASSISTANT_MESSAGE_SELECTORS],
+      },
+      { timeout },
+    );
+    const homeStatus = await captureBlankHomePostconditionStatus(page, sourceUrl);
+    if (
+      homeStatus.available !== true ||
+      homeStatus.sourceUrlChanged !== true ||
+      homeStatus.isChatGptRootPage !== true ||
+      homeStatus.hasVisibleComposer !== true ||
+      homeStatus.renderedUserMessageCount !== 0 ||
+      homeStatus.renderedAssistantMessageCount !== 0
+    ) {
+      throw new Error(
+        'The new-chat root surface was not verified; composer content was preserved.',
+      );
+    }
+    if (homeStatus.composerHasText) {
+      const cleanup = await clearComposerDraftForBlankHomeAudit(page, {
+        checkpoint,
+        persistCheckpoint,
+        scope,
+      });
+      if (!['clean', 'cleared'].includes(cleanup.status)) {
+        throw new Error('An unrecognized composer draft was preserved at the new-chat root.');
+      }
+    }
+  }
   await page.waitForFunction(
-    ({
-      sourceUrl,
-      composerSelectors,
-      userMessageSelectors,
-      assistantMessageSelectors,
-      composerTextReaderSource,
-    }) => {
+    ({ sourceUrl, composerSelectors, userMessageSelectors, assistantMessageSelectors }) => {
       const findMessages = (selectors) => {
         const isRendered = (node) => {
           if (!(node instanceof HTMLElement)) return false;
@@ -6179,7 +6671,22 @@ export async function waitForVerifiedBlankConversationAfterShortcut(
           );
         });
       if (!composer) return false;
-      const readComposerText = new Function(`return (${composerTextReaderSource})`)();
+      const readComposerText = (element) => {
+        if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+          return element.value;
+        }
+        if (!(element instanceof HTMLElement)) return '';
+        const searchPillSelector =
+          '[data-inline-selection-pill][data-system-hint-type="search"][data-system-hint-label="Web search"]';
+        const pills = element.querySelectorAll(searchPillSelector);
+        const textElement = pills.length === 1 ? element.cloneNode(true) : element;
+        if (pills.length === 1) {
+          textElement.querySelectorAll(searchPillSelector).forEach((pill) => {
+            pill.remove();
+          });
+        }
+        return textElement.textContent ?? textElement.innerText ?? '';
+      };
       const composerText = readComposerText(composer);
       return (
         countMessages(userMessageSelectors) === 0 &&
@@ -6192,7 +6699,6 @@ export async function waitForVerifiedBlankConversationAfterShortcut(
       composerSelectors: [...COMPOSER_TEXTBOX_SELECTORS],
       userMessageSelectors: [...USER_MESSAGE_SELECTORS],
       assistantMessageSelectors: [...ASSISTANT_MESSAGE_SELECTORS],
-      composerTextReaderSource: readComposerTextForSemanticProof.toString(),
     },
     { timeout },
   );
@@ -6200,13 +6706,7 @@ export async function waitForVerifiedBlankConversationAfterShortcut(
 
 export async function captureBlankHomePostconditionStatus(page, sourceUrl) {
   return page.evaluate(
-    ({
-      sourceUrl,
-      composerSelectors,
-      userMessageSelectors,
-      assistantMessageSelectors,
-      composerTextReaderSource,
-    }) => {
+    ({ sourceUrl, composerSelectors, userMessageSelectors, assistantMessageSelectors }) => {
       const findMessages = (selectors) => {
         const isRendered = (node) => {
           if (!(node instanceof HTMLElement)) return false;
@@ -6276,7 +6776,22 @@ export async function captureBlankHomePostconditionStatus(page, sourceUrl) {
             rect.height > 0
           );
         });
-      const readComposerText = new Function(`return (${composerTextReaderSource})`)();
+      const readComposerText = (element) => {
+        if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+          return element.value;
+        }
+        if (!(element instanceof HTMLElement)) return '';
+        const searchPillSelector =
+          '[data-inline-selection-pill][data-system-hint-type="search"][data-system-hint-label="Web search"]';
+        const pills = element.querySelectorAll(searchPillSelector);
+        const textElement = pills.length === 1 ? element.cloneNode(true) : element;
+        if (pills.length === 1) {
+          textElement.querySelectorAll(searchPillSelector).forEach((pill) => {
+            pill.remove();
+          });
+        }
+        return textElement.textContent ?? textElement.innerText ?? '';
+      };
       const composerText = composer ? readComposerText(composer) : '';
       const rawUserMessageCount = countMessages(userMessageSelectors);
       const rawAssistantMessageCount = countMessages(assistantMessageSelectors);
@@ -6313,6 +6828,7 @@ export async function captureBlankHomePostconditionStatus(page, sourceUrl) {
       const assistantMessageDiagnostics = diagnoseMessages(assistantMessageSelectors);
       const composerHasText = Boolean(String(composerText).trim());
       return {
+        available: true,
         sourceUrlChanged: window.location.href !== sourceUrl,
         isChatGptRootPage,
         hasVisibleComposer,
@@ -6325,6 +6841,11 @@ export async function captureBlankHomePostconditionStatus(page, sourceUrl) {
         hiddenAncestorUserMessageCount: userMessageDiagnostics.hiddenAncestorCount,
         hiddenAncestorAssistantMessageCount: assistantMessageDiagnostics.hiddenAncestorCount,
         composerHasText,
+        composerTextLength: String(composerText).length,
+        composerTextContentLength: composer ? String(composer.textContent ?? '').length : 0,
+        composerInlineSelectionPillCount: composer
+          ? composer.querySelectorAll('[data-inline-selection-pill]').length
+          : 0,
         satisfied:
           window.location.href !== sourceUrl &&
           isChatGptRootPage &&
@@ -6339,7 +6860,6 @@ export async function captureBlankHomePostconditionStatus(page, sourceUrl) {
       composerSelectors: [...COMPOSER_TEXTBOX_SELECTORS],
       userMessageSelectors: [...USER_MESSAGE_SELECTORS],
       assistantMessageSelectors: [...ASSISTANT_MESSAGE_SELECTORS],
-      composerTextReaderSource: readComposerTextForSemanticProof.toString(),
     },
   );
 }
@@ -6459,6 +6979,8 @@ export async function captureLiveProbeSemanticSnapshot(page, target) {
   const snapshot = await page.evaluate(
     ({
       targetGroups,
+      targetId,
+      stopButtonSelectors,
       userMessageSelectors,
       assistantMessageSelectors,
       codeboxContentSelectors,
@@ -6483,11 +7005,14 @@ export async function captureLiveProbeSemanticSnapshot(page, target) {
         const html = String(node?.outerHTML || '');
         return targetGroups.some((group) => group.every((needle) => html.includes(needle)));
       };
-      const targetNodes = Array.from(
-        document.querySelectorAll(
-          'button, a, [role], [data-testid], [id], [aria-controls], [name], input, [contenteditable="true"]',
-        ),
-      ).filter((node) => matchesTarget(node));
+      const targetNodes =
+        targetId === 'stop-button'
+          ? Array.from(document.querySelectorAll(stopButtonSelectors.join(', ')))
+          : Array.from(
+              document.querySelectorAll(
+                'button, a, [role], [data-testid], [id], [aria-controls], [name], input, [contenteditable="true"]',
+              ),
+            ).filter((node) => matchesTarget(node));
       const visibleTargetNodes = targetNodes.filter(isVisible);
       const visibleDialogs = Array.from(
         document.querySelectorAll('[role="dialog"], [aria-modal="true"]'),
@@ -6842,6 +7367,8 @@ export async function captureLiveProbeSemanticSnapshot(page, target) {
         lastAssistantHash: assistantMessages.at(-1)?.contentHash || '',
         messageIds: messages.map((message) => message.id).filter(Boolean),
         composerHasText: Boolean(String(composerText).trim()),
+        composerTextLength: String(composerText).length,
+        composerTextContentLength: composer ? String(composer.textContent ?? '').length : 0,
         composerTextHash: hashText(composerText),
         selectedStudyControlCount,
         selectedStudyInlinePillCount,
@@ -6889,6 +7416,8 @@ export async function captureLiveProbeSemanticSnapshot(page, target) {
     },
     {
       targetGroups: getTargetNeedleGroups(target),
+      targetId: target?.targetId || '',
+      stopButtonSelectors: [...STOP_BUTTON_SELECTORS],
       userMessageSelectors: [...USER_MESSAGE_SELECTORS],
       assistantMessageSelectors: [...ASSISTANT_MESSAGE_SELECTORS],
       messageReaderSource: findRenderedProbeMessageNodes.toString(),
@@ -7015,43 +7544,20 @@ export async function verifyCodeboxWrapConversationSwitch(
       );
     }
     await visibleNewChatButtons[0].click();
-    await page.waitForFunction(
-      ({ composerSelectors, composerTextReaderSource }) => {
-        if (
-          location.origin !== 'https://chatgpt.com' ||
-          location.pathname !== '/' ||
-          !document.querySelector('main')
-        ) {
-          return false;
-        }
-        const messageUnits = document.querySelectorAll(
-          '[data-chatgpt-search-unit-key$=":user"], [data-chatgpt-search-unit-key$=":assistant"], [data-message-author-role]',
-        );
-        const isVisible = (node) => {
-          if (!(node instanceof HTMLElement)) return false;
-          const rect = node.getBoundingClientRect();
-          const style = getComputedStyle(node);
-          return (
-            rect.width > 0 &&
-            rect.height > 0 &&
-            style.display !== 'none' &&
-            style.visibility !== 'hidden'
-          );
-        };
-        const composer = composerSelectors
-          .flatMap((selector) => Array.from(document.querySelectorAll(selector)))
-          .find(isVisible);
-        if (!composer || messageUnits.length !== 0) return false;
-        const readComposerText = new Function(`return (${composerTextReaderSource})`)();
-        const text = readComposerText(composer);
-        return !String(text).trim();
-      },
-      {
-        composerSelectors: [...COMPOSER_TEXTBOX_SELECTORS],
-        composerTextReaderSource: readComposerTextForSemanticProof.toString(),
-      },
-      { timeout: 15000 },
-    );
+    try {
+      await waitForVerifiedBlankConversationAfterShortcut(page, sourceUrl, 30000, {
+        clearAuditOwnedDraft: true,
+        checkpoint,
+        persistCheckpoint,
+        scope: 'codebox-wrap-blank-home-postcondition',
+      });
+    } catch (error) {
+      const snapshot = await captureSnapshot(page).catch(() => null);
+      if (!snapshot) throw error;
+      throw new Error(
+        `Codebox blank-home transition failed [root=${isChatGptRootPageUrl(snapshot.url)}; renderedTurns=${snapshot.messageCount}; composerVisible=${snapshot.hasComposer}; composerBlank=${!snapshot.composerHasText}; composerTextLength=${snapshot.composerTextLength ?? 'unknown'}; composerTextContentLength=${snapshot.composerTextContentLength ?? 'unknown'}]. ${error.message}`,
+      );
+    }
     const blankSnapshot = await captureSnapshot(page);
     blankRootVerified =
       isChatGptRootPageUrl(blankSnapshot.url) &&
@@ -7188,6 +7694,31 @@ export async function cleanupShareToastObserver(page) {
     window.__cspShareToastProbe?.observer?.disconnect();
     delete window.__cspShareToastProbe;
   });
+}
+
+function composerToolSelectionStateMatches(expected, actual) {
+  const composerTextMatches =
+    expected?.composerHasText === false && actual?.composerHasText === false
+      ? true
+      : expected?.composerTextHash === actual?.composerTextHash;
+  return Boolean(
+    expected &&
+      actual &&
+      composerTextMatches &&
+      expected.inlineSelectionPillCount === actual.inlineSelectionPillCount &&
+      expected.deepResearchAppLinkMentionCount === actual.deepResearchAppLinkMentionCount &&
+      expected.selectedDeepResearchMentionCount === actual.selectedDeepResearchMentionCount,
+  );
+}
+
+async function waitForComposerToolSelectionRestoration(page, expected, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  let snapshot = await captureLiveProbeSemanticSnapshot(page, null);
+  while (!composerToolSelectionStateMatches(expected, snapshot) && Date.now() < deadline) {
+    await page.waitForTimeout(200);
+    snapshot = await captureLiveProbeSemanticSnapshot(page, null);
+  }
+  return snapshot;
 }
 
 export function evaluateLiveProbeSemantic(
@@ -7344,11 +7875,6 @@ export function evaluateLiveProbeSemantic(
           ? ''
           : 'Share did not produce a new valid clipboard link and fresh native confirmation toast.';
         break;
-      case 'shortcutKeyNewGptConversation':
-        matched = before.url !== after.url && after.hasComposer;
-        proof.observed = `URL changed=${before.url !== after.url}; composer=${after.hasComposer}`;
-        proof.reason = matched ? '' : 'A new custom GPT conversation did not open.';
-        break;
       case 'shortcutKeyClickSendButton':
         matched =
           after.userMessageCount > before.userMessageCount &&
@@ -7368,7 +7894,7 @@ export function evaluateLiveProbeSemantic(
                 (control) => control.disabled || control.ariaDisabled === 'true',
               ));
           matched = before.visibleTarget && stopIsInactiveAfter;
-          proof.observed = `stop control active ${before.visibleTarget} -> ${!stopIsInactiveAfter}; visible after=${after.visibleTarget}; disabled after=${after.targetControls.every((control) => control.disabled || control.ariaDisabled === 'true')}`;
+          proof.observed = `composer focused before=${before.composerFocused}; stop active ${before.visibleTarget} -> ${!stopIsInactiveAfter}; visible after=${after.visibleTarget}; disabled after=${after.targetControls.every((control) => control.disabled || control.ariaDisabled === 'true')}`;
         }
         proof.reason = matched ? '' : 'The Stop control remained active after the shortcut.';
         break;
@@ -7440,22 +7966,31 @@ export function evaluateLiveProbeSemantic(
       case 'shortcutKeySearchWeb':
       case 'shortcutKeyCreateImage':
       case 'shortcutKeyDeepResearch':
-        if (shortcut.actionId === 'shortcutKeyDeepResearch') {
+        {
+          const selectionEvidence = actionEvidence?.composerToolSelection;
+          const activationSnapshot = selectionEvidence?.activationSnapshot;
+          const deactivationSnapshot = selectionEvidence?.deactivationSnapshot;
+          const activationChanged = !composerToolSelectionStateMatches(before, activationSnapshot);
+          const restored = composerToolSelectionStateMatches(before, deactivationSnapshot);
+          const deepResearchActivated =
+            shortcut.actionId !== 'shortcutKeyDeepResearch' ||
+            (before.deepResearchAppLinkMentionCount === 0 &&
+              before.selectedDeepResearchMentionCount === 0 &&
+              activationSnapshot?.deepResearchAppLinkMentionCount === 1 &&
+              activationSnapshot?.selectedDeepResearchMentionCount === 1);
           matched =
-            before.deepResearchAppLinkMentionCount === 0 &&
-            before.selectedDeepResearchMentionCount === 0 &&
-            after.deepResearchAppLinkMentionCount === 1 &&
-            after.selectedDeepResearchMentionCount === 1;
-          proof.proofMethod = 'verified-deep-research-app-link-and-icon';
-          proof.observed = `Deep Research app-link mentions ${before.deepResearchAppLinkMentionCount} -> ${after.deepResearchAppLinkMentionCount}; mentions with its icon ${after.selectedDeepResearchMentionCount}`;
+            activationChanged &&
+            deepResearchActivated &&
+            selectionEvidence?.toggleOffDispatched === true &&
+            restored;
+          proof.proofMethod = 'composer-tool-selection-activation-and-restoration';
+          const summarizeSelection = (snapshot) =>
+            `blank=${snapshot?.composerHasText === false}; pills=${snapshot?.inlineSelectionPillCount ?? 'unknown'}; deepResearch=${snapshot?.deepResearchAppLinkMentionCount ?? 'unknown'}/${snapshot?.selectedDeepResearchMentionCount ?? 'unknown'}`;
+          proof.observed = `selection before/active/restored: ${summarizeSelection(before)} -> ${summarizeSelection(activationSnapshot)} -> ${summarizeSelection(deactivationSnapshot)}; changed=${activationChanged}; Deep Research icon verified=${deepResearchActivated}; second shortcut dispatched=${selectionEvidence?.toggleOffDispatched === true}; restored=${restored}`;
           proof.reason = matched
             ? ''
-            : 'The Deep Research app-link mention and its icon did not appear in the composer.';
-          break;
+            : 'The composer tool did not enter a selected state and return to its original selection state.';
         }
-        matched = targetStateChanged || generalControlStateChanged;
-        proof.observed = `tool selection/control state changed=${matched}`;
-        proof.reason = matched ? '' : 'The composer tool did not enter a selected state.';
         break;
       case 'shortcutKeyStudy': {
         const activationSnapshot = actionEvidence?.studySelectionActivationSnapshot;
@@ -7514,7 +8049,11 @@ export function evaluateLiveProbeSemantic(
   return proof;
 }
 
-async function waitForLiveProbeTargetPresence(page, target, timeout = 5000) {
+export async function waitForLiveProbeTargetPresence(page, target, timeout = 5000) {
+  if (target?.targetId === 'stop-button') {
+    await waitForEnabledButton(page, STOP_BUTTON_SELECTORS, timeout);
+    return;
+  }
   const needleGroups = getTargetNeedleGroups(target);
   if (!needleGroups.length) return;
   await page.waitForFunction(
@@ -7969,6 +8508,7 @@ async function writeAuditStorageSetting({
 }
 
 async function dispatchLiveShortcut(page, code) {
+  await preparePageForShortcutDispatch(page);
   try {
     await waitBeforeBrowserInteraction();
     await page.keyboard.down('Alt');
@@ -8002,15 +8542,127 @@ async function dispatchLiveShortcut(page, code) {
   );
 }
 
-async function dispatchControlShortcut(page, code) {
+async function readExtensionContentRuntimeDiagnostics(page, extensionId, target) {
+  if (!extensionId || typeof page?.context?.().newCDPSession !== 'function') {
+    return { status: 'unavailable' };
+  }
+  const targetGroups = getTargetNeedleGroups(target);
+  const session = await page.context().newCDPSession(page);
   try {
-    await waitBeforeBrowserInteraction();
-    await page.keyboard.down('Control');
-    await page.waitForTimeout(MIN_BROWSER_INTERACTION_SPACING_MS);
-    await page.keyboard.press(code, { delay: 120 });
-    await page.waitForTimeout(MIN_BROWSER_INTERACTION_SPACING_MS);
-    await page.keyboard.up('Control');
-    return;
+    const executionContexts = new Map();
+    session.on('Runtime.executionContextCreated', ({ context }) => {
+      executionContexts.set(context.id, context);
+    });
+    await session.send('Runtime.enable');
+    const { frameTree } = await session.send('Page.getFrameTree');
+    const extensionOrigin = `chrome-extension://${extensionId}`;
+    const contentContexts = [...executionContexts.values()].filter(
+      (executionContext) =>
+        executionContext.origin === extensionOrigin &&
+        executionContext.auxData?.frameId === frameTree.frame.id,
+    );
+    const expression = `(() => {
+      const targetGroups = ${JSON.stringify(targetGroups)};
+      const isVisible = (element) => {
+        if (!(element instanceof HTMLElement) || !element.isConnected) return false;
+        let current = element;
+        while (current instanceof HTMLElement) {
+          const style = getComputedStyle(current);
+          if (style.display === 'none' || style.visibility === 'hidden' || (current === element && style.pointerEvents === 'none')) return false;
+          current = current.parentElement;
+        }
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      };
+      const isVisibleEnabled = (element) => isVisible(element) && !element.disabled && element.getAttribute('aria-disabled') !== 'true';
+      const forms = Array.from(document.querySelectorAll('form:has([contenteditable="true"][role="textbox"])')).filter((form) =>
+        isVisibleEnabled(form) && Array.from(form.querySelectorAll('[contenteditable="true"][role="textbox"]')).some(isVisibleEnabled),
+      );
+      const iconStopSelector = 'button:has(svg path[d^="M4.5 5.75C4.5 5.05964"])';
+      const iconStopButtons = forms.flatMap((form) => Array.from(form.querySelectorAll(iconStopSelector)).filter(isVisibleEnabled));
+      const testIdStopButtons = Array.from(document.querySelectorAll('button[data-testid="stop-button"], button[data-test-id="stop-button"]')).filter(isVisibleEnabled);
+      const ariaStopButtons = Array.from(document.querySelectorAll('button[aria-label="Stop"]')).filter(isVisibleEnabled);
+      const targetButtons = Array.from(document.querySelectorAll('button, a, [role], [data-testid], [id], [aria-controls], [name], input, [contenteditable="true"]'))
+        .filter((node) => targetGroups.some((group) => group.every((needle) => String(node.outerHTML || '').includes(needle))))
+        .filter((node) => node instanceof HTMLButtonElement && isVisible(node))
+        .slice(0, 2)
+        .map((button) => ({
+          id: button.id || '',
+          type: button.getAttribute('type') || '',
+          dataTestId: button.getAttribute('data-testid') || '',
+          dataTestIdAlias: button.getAttribute('data-test-id') || '',
+          ariaLabel: button.getAttribute('aria-label') || '',
+          title: button.getAttribute('title') || '',
+          disabled: button.disabled,
+          ariaDisabled: button.getAttribute('aria-disabled') || '',
+          insideComposerForm: Boolean(button.closest('form')?.querySelector('[contenteditable="true"][role="textbox"]')),
+          svgUseRefs: Array.from(button.querySelectorAll('svg use')).map((use) => use.getAttribute('href') || use.getAttribute('xlink:href') || '').filter(Boolean).slice(0, 3),
+          svgPathPrefixes: Array.from(button.querySelectorAll('svg path[d]')).map((path) => String(path.getAttribute('d') || '').slice(0, 48)).filter(Boolean).slice(0, 3),
+        }));
+      const visibleComposerButtons = forms.flatMap((form) => Array.from(form.querySelectorAll('button')).filter(isVisible).map((button) => ({
+        id: button.id || '',
+        type: button.getAttribute('type') || '',
+        dataTestId: button.getAttribute('data-testid') || '',
+        ariaLabel: button.getAttribute('aria-label') || '',
+        title: button.getAttribute('title') || '',
+        disabled: button.disabled,
+        ariaDisabled: button.getAttribute('aria-disabled') || '',
+        stopIconPath: Array.from(button.querySelectorAll('svg path[d]')).some((path) => String(path.getAttribute('d') || '').startsWith('M4.5 5.75C4.5 5.05964')),
+        svgUseRefs: Array.from(button.querySelectorAll('svg use')).map((use) => use.getAttribute('href') || use.getAttribute('xlink:href') || '').filter(Boolean).slice(0, 2),
+      }))).slice(0, 12);
+      return {
+        hasVisibilitySettingsBridge: typeof window.applyVisibilitySettings === 'function',
+        stopGate: window.enableStopWithControlBackspaceCheckbox === true,
+        sendGate: window.enableSendWithControlEnterCheckbox === true,
+        composerFormCount: forms.length,
+        visibleIconStopCount: iconStopButtons.length,
+        visibleTestIdStopCount: testIdStopButtons.length,
+        visibleAriaStopCount: ariaStopButtons.length,
+        targetGroupCount: targetGroups.length,
+        targetNeedleCount: targetGroups.reduce((count, group) => count + group.length, 0),
+        targetButtons,
+        visibleComposerButtons,
+      };
+    })()`;
+    const diagnostics = [];
+    for (const executionContext of contentContexts) {
+      const result = await session.send('Runtime.evaluate', {
+        contextId: executionContext.id,
+        expression,
+        returnByValue: true,
+      });
+      if (!result.exceptionDetails?.text && result.result?.value) {
+        diagnostics.push(result.result.value);
+      }
+    }
+    const contentScriptState = diagnostics.find(
+      (item) => item.hasVisibilitySettingsBridge === true,
+    );
+    return contentScriptState
+      ? { status: 'observed', ...contentScriptState }
+      : { status: 'content-script-not-found', extensionContextCount: contentContexts.length };
+  } catch {
+    return { status: 'unavailable' };
+  } finally {
+    await session.detach().catch(() => {});
+  }
+}
+
+export async function dispatchControlKeyboardChord(page, code) {
+  await waitBeforeBrowserInteraction();
+  await page.keyboard.press(`Control+${code}`, { delay: 120 });
+}
+
+async function dispatchControlShortcut(page, code, { extensionId, diagnosticTarget } = {}) {
+  const preparation = await preparePageForShortcutDispatch(page, { focusComposer: true });
+  const runtimeDiagnostics = await readExtensionContentRuntimeDiagnostics(
+    page,
+    extensionId,
+    diagnosticTarget,
+  );
+  try {
+    await dispatchControlKeyboardChord(page, code);
+    return { ...preparation, keyboardDispatchTrusted: true, runtimeDiagnostics };
   } catch {
     await page.keyboard.up('Control').catch(() => {});
   }
@@ -8034,6 +8686,25 @@ async function dispatchControlShortcut(page, code) {
       shortcutKey: keyForShortcutCode(code),
     },
   );
+  return { ...preparation, keyboardDispatchTrusted: false, runtimeDiagnostics };
+}
+
+export async function preparePageForShortcutDispatch(page, { focusComposer = false } = {}) {
+  await page.bringToFront();
+  if (!focusComposer) return { composerFocused: false };
+
+  const composer = await findVisibleComposer(page, { timeoutMs: 5000 });
+  if (!composer) throw new Error('Could not find a visible composer before the control shortcut.');
+  await composer.click();
+  await composer.focus();
+  const composerFocused = await composer.evaluate((element) => {
+    const activeElement = element.ownerDocument?.activeElement;
+    return activeElement === element || element.contains(activeElement);
+  });
+  if (!composerFocused) {
+    throw new Error('The ChatGPT composer did not hold focus before the control shortcut.');
+  }
+  return { composerFocused: true };
 }
 
 async function dispatchShortcutForAction(page, shortcut, code, storageOptions = {}) {
@@ -8048,10 +8719,60 @@ async function dispatchShortcutForAction(page, shortcut, code, storageOptions = 
       value: true,
       intentType: 'live-control-shortcut-preparation',
     });
-    await dispatchControlShortcut(page, code);
-    return;
+    return dispatchControlShortcut(page, code, {
+      extensionId: storageOptions.extensionId,
+      diagnosticTarget: storageOptions.diagnosticTarget,
+    });
   }
   await dispatchLiveShortcut(page, code);
+  return null;
+}
+
+async function clearKnownWebSearchSelectionForComposerProbe(page, shortcuts, activeShortcutCodes) {
+  const composer = await findVisibleComposer(page, { timeoutMs: 3000 });
+  if (!composer) throw new Error('Could not locate the visible composer for a tool-state reset.');
+
+  const searchPillSelector =
+    '[data-inline-selection-pill][data-system-hint-type="search"][data-system-hint-label="Web search"]';
+  const searchPillCount = await composer.evaluate(
+    (element, selector) => element.querySelectorAll(selector).length,
+    searchPillSelector,
+  );
+  if (searchPillCount === 0) return false;
+  if (searchPillCount !== 1) {
+    throw new Error('The composer has an ambiguous Web search selection; leaving it unchanged.');
+  }
+
+  const before = await readComposerState(composer);
+  if (!before.hasWebSearchSelectionPill || !isComposerTextBlank(before.text)) {
+    throw new Error('Refusing to reset Web search while unclassified composer text is present.');
+  }
+  const searchShortcut = shortcuts.find((shortcut) => shortcut.actionId === 'shortcutKeySearchWeb');
+  const searchShortcutCode = searchShortcut
+    ? resolveShortcutDispatchCode(searchShortcut, activeShortcutCodes)
+    : '';
+  if (!searchShortcut || !searchShortcutCode) {
+    throw new Error('The registered Web search shortcut is unavailable for the composer reset.');
+  }
+
+  await openComposerPlusMenu(page);
+  await dispatchShortcutForAction(page, searchShortcut, searchShortcutCode);
+  await closeOpenMenus(page);
+
+  const deadline = Date.now() + 5000;
+  let after = await readComposerState(composer).catch(() => null);
+  while (
+    after &&
+    (after.hasWebSearchSelectionPill || !isComposerTextBlank(after.text)) &&
+    Date.now() < deadline
+  ) {
+    await page.waitForTimeout(100);
+    after = await readComposerState(composer).catch(() => null);
+  }
+  if (!after || after.hasWebSearchSelectionPill || !isComposerTextBlank(after.text)) {
+    throw new Error('The known Web search selection did not clear to a blank composer.');
+  }
+  return true;
 }
 
 async function dispatchObservedKeyboardChord(page, code, modifiers = []) {
@@ -9563,6 +10284,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
         : null;
       let verifiedAuditConversationSource = false;
       let restoreViewportSize = null;
+      let dispatchDetails = null;
       try {
         if (!captureOnlyForShortcut && !dispatchCode) {
           const reason = extensionStorageWarning
@@ -9652,25 +10374,16 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
               throw new Error('Temporary Chat probe requires verified Chat mode.');
             }
           }
-        } else if (shortcut.activationProbeSetup === 'gpt-conversation') {
-          await prepareGptConversationProbeState(
-            page,
-            shortcut.activationProbeUrl || GPT_CONVERSATION_PROBE_URL,
-          );
-          if (collectTargetArtifacts) {
-            const definition = supplementalDefinitionByState.get('probe-new-gpt-conversation');
-            if (definition) {
-              const captureState = { currentTurnTestId: null, latestMenuHtml: '' };
-              for (const step of definition.steps || []) {
-                await applyProbeStateStep(page, step, captureState);
-              }
-            }
-          }
         } else if (shortcut.activationProbeSetup === 'composer-draft-message') {
           setupBlankNewChatProvenance = await prepareComposerDraftMessageProbeState(
             page,
             fixtureUrl,
-            { checkpoint, persistCheckpoint },
+            {
+              checkpoint,
+              persistCheckpoint,
+              shortcuts: inventory.shortcuts,
+              activeShortcutCodes,
+            },
           );
         } else if (shortcut.activationProbeSetup === 'in-flight-message') {
           setupBlankNewChatProvenance = await prepareInFlightMessageProbeState(page, fixtureUrl, {
@@ -9780,6 +10493,11 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
           await closeTransientUi(page);
         } else if (shortcut.activationProbeSetup === 'composer-plus-menu') {
           await resetFixturePage(page, fixtureUrl);
+          await clearKnownWebSearchSelectionForComposerProbe(
+            page,
+            inventory.shortcuts,
+            activeShortcutCodes,
+          );
           await openComposerPlusMenu(page);
         } else if (shortcut.activationProbeSetup === 'new-conversation-plus-menu') {
           setupBlankNewChatProvenance = await prepareNewConversationProbeState(page, fixtureUrl, {
@@ -9790,6 +10508,11 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
           const composerMode = await ensureChatModeForComposerToolProbe(page);
           if (checkpoint?.currentCase) checkpoint.currentCase.composerMode = composerMode;
           await persistCheckpoint();
+          await clearKnownWebSearchSelectionForComposerProbe(
+            page,
+            inventory.shortcuts,
+            activeShortcutCodes,
+          );
           await openComposerPlusMenu(page);
         } else if (shortcut.activationProbeSetup === 'composer-plus-menu-search-study') {
           setupBlankNewChatProvenance = await prepareComposerStudySearchProbeState(
@@ -9800,6 +10523,8 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
               persistCheckpoint,
               query: '@study',
               actionId: shortcut.actionId,
+              shortcuts: inventory.shortcuts,
+              activeShortcutCodes,
             },
           );
         } else {
@@ -9809,7 +10534,6 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
           await ensureSearchChatsOpenerVisible(page);
         }
         if (
-          shortcut.activationProbeSetup !== 'gpt-conversation' &&
           shortcut.activationProbeMode !== 'opens-target' &&
           shortcut.activationProbeMode !== 'dom-state' &&
           !isModelEffortShortcut(shortcut)
@@ -9864,20 +10588,6 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
             captureSnapshot,
             setupBlankNewChatProvenance,
           );
-        }
-        if (
-          !captureOnlyForShortcut &&
-          collectTargetArtifacts &&
-          shortcut.actionId === 'shortcutKeyNewGptConversation'
-        ) {
-          await closeOpenMenus(page);
-          if (
-            await page.locator('[data-radix-menu-content][data-state="open"][role="menu"]').count()
-          ) {
-            throw new Error(
-              'The GPT evidence menu could not be dismissed before shortcut dispatch.',
-            );
-          }
         }
         if (captureOnlyForShortcut) {
           const stateId = LIVE_PROBE_CAPTURE_STATE_BY_ACTION[shortcut.actionId];
@@ -9946,14 +10656,26 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
         if (shortcut.actionId === 'shortcutKeyAddPhotosFiles') {
           page.on('filechooser', fileChooserListener);
         }
-        await dispatchShortcutForAction(page, shortcut, dispatchCode, {
+        dispatchDetails = await dispatchShortcutForAction(page, shortcut, dispatchCode, {
           context,
           extensionId,
+          diagnosticTarget: target,
           originalStorage: originalActiveShortcutCodes,
           mutationLedger,
           checkpoint,
           persistCheckpoint,
         });
+        if (dispatchDetails) {
+          const runtime = dispatchDetails.runtimeDiagnostics || {};
+          checkpoint.currentCase.dispatchProof = {
+            keyboardDispatchTrusted: dispatchDetails.keyboardDispatchTrusted === true,
+            composerFocused: dispatchDetails.composerFocused === true,
+            extensionRuntimeStatus: runtime.status || 'unavailable',
+            sendGate: typeof runtime.sendGate === 'boolean' ? runtime.sendGate : null,
+            stopGate: typeof runtime.stopGate === 'boolean' ? runtime.stopGate : null,
+          };
+          await persistCheckpoint();
+        }
         checkpoint.currentCase.phase = 'sent-awaiting-semantic-postcondition';
         checkpoint.currentCase.postActionUrl = page.url();
         checkpoint.currentCase.postActionConversationId =
@@ -9966,14 +10688,22 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
             'newconv.blank-home-postcondition',
           );
           try {
-            await waitForVerifiedBlankConversationAfterShortcut(page, beforeSnapshot.url);
+            await waitForVerifiedBlankConversationAfterShortcut(page, beforeSnapshot.url, 15000, {
+              clearAuditOwnedDraft: true,
+              checkpoint,
+              persistCheckpoint,
+              scope: 'new-conversation-blank-home-postcondition',
+            });
           } catch (error) {
-            checkpoint.currentCase.newConversationBlankHomeStatus =
-              await captureBlankHomePostconditionStatus(page, beforeSnapshot.url).catch(() => ({
-                available: false,
-              }));
+            const blankHomeStatus = await captureBlankHomePostconditionStatus(
+              page,
+              beforeSnapshot.url,
+            ).catch(() => ({ available: false }));
+            checkpoint.currentCase.newConversationBlankHomeStatus = blankHomeStatus;
             await persistCheckpoint().catch(() => {});
-            throw error;
+            throw new Error(
+              `New Conversation blank-home transition failed [statusAvailable=${blankHomeStatus.available === true}; sourceChanged=${blankHomeStatus.sourceUrlChanged === true}; root=${blankHomeStatus.isChatGptRootPage === true}; composerVisible=${blankHomeStatus.hasVisibleComposer === true}; renderedTurns=${(blankHomeStatus.renderedUserMessageCount || 0) + (blankHomeStatus.renderedAssistantMessageCount || 0)}; composerBlank=${blankHomeStatus.available === true ? blankHomeStatus.composerHasText === false : 'unknown'}; composerTextLength=${blankHomeStatus.composerTextLength ?? 'unknown'}; composerTextContentLength=${blankHomeStatus.composerTextContentLength ?? 'unknown'}; inlinePills=${blankHomeStatus.composerInlineSelectionPillCount ?? 'unknown'}]. ${error.message}`,
+            );
           }
           checkpoint.currentCase.newConversationBlankHomeStatus = { satisfied: true };
         }
@@ -9988,6 +10718,11 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
           'shortcutKeySendEdit',
         ].includes(shortcut.actionId);
         if (requiresCommittedResponse) {
+          await markProbeDiagnosticStage(
+            checkpoint,
+            persistCheckpoint,
+            `live-probe.${shortcut.actionId}.wait-for-committed-user-turn`,
+          );
           if (shortcut.actionId === 'shortcutKeyClickSendButton') {
             await waitForCommittedUserTurn(page, {
               minimumCount: beforeSnapshot.userMessageCount + 1,
@@ -10000,6 +10735,11 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
             });
           }
           try {
+            await markProbeDiagnosticStage(
+              checkpoint,
+              persistCheckpoint,
+              `live-probe.${shortcut.actionId}.wait-for-assistant-response`,
+            );
             await waitForAssistantResponseCompletion(page, {
               minimumCount: Math.max(
                 1,
@@ -10089,6 +10829,44 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
           checkpoint.currentCase.studyControlCounts = {
             afterActivation: confirmedActivationSnapshot.selectedStudyControlCount,
             afterDeactivation: afterSnapshot.selectedStudyControlCount,
+          };
+          await persistCheckpoint();
+        }
+        if (
+          ['shortcutKeySearchWeb', 'shortcutKeyCreateImage', 'shortcutKeyDeepResearch'].includes(
+            shortcut.actionId,
+          )
+        ) {
+          const activationSnapshot = afterSnapshot;
+          const activationChanged = !composerToolSelectionStateMatches(
+            beforeSnapshot,
+            activationSnapshot,
+          );
+          let toolToggleOffDispatched = false;
+          if (activationChanged) {
+            try {
+              await dispatchShortcutForAction(page, shortcut, dispatchCode);
+              toolToggleOffDispatched = true;
+            } catch {}
+          }
+          afterSnapshot = await waitForComposerToolSelectionRestoration(page, beforeSnapshot);
+          semanticActionEvidence = {
+            ...(semanticActionEvidence || {}),
+            composerToolSelection: {
+              activationSnapshot,
+              deactivationSnapshot: afterSnapshot,
+              toggleOffDispatched: toolToggleOffDispatched,
+            },
+          };
+          checkpoint.currentCase.composerToolSelectionCounts = {
+            before: beforeSnapshot.inlineSelectionPillCount,
+            afterActivation: activationSnapshot.inlineSelectionPillCount,
+            afterDeactivation: afterSnapshot.inlineSelectionPillCount,
+            deepResearchMentions: {
+              before: beforeSnapshot.deepResearchAppLinkMentionCount,
+              afterActivation: activationSnapshot.deepResearchAppLinkMentionCount,
+              afterDeactivation: afterSnapshot.deepResearchAppLinkMentionCount,
+            },
           };
           await persistCheckpoint();
         }
@@ -10298,6 +11076,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
           clickObserved: Boolean(clickMatch),
           keydownObserved: Boolean(matchingKeydown),
           keydownDefaultPrevented: matchingKeydown?.defaultPrevented === true,
+          dispatchDiagnostics: dispatchDetails?.runtimeDiagnostics || null,
           keydown: matchingKeydown
             ? {
                 code: matchingKeydown.code,
@@ -10406,7 +11185,16 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
           ? CAPTURE_ONLY_FAILURE_REASONS.capture
           : failureReason;
         const failureStatus = captureOnlyForShortcut ? 'not-live-probed' : 'coverage-gap';
+        let dispatchProof = null;
         if (checkpoint.currentCase?.actionId === shortcut.actionId) {
+          dispatchProof = checkpoint.currentCase.dispatchProof || null;
+          if (dispatchProof) {
+            dispatchProof = {
+              ...dispatchProof,
+              keyboardEvidence: await readLiveProbeKeyboardEvidence(page, dispatchCode),
+            };
+            checkpoint.currentCase.dispatchProof = dispatchProof;
+          }
           const failureStage = checkpoint.currentCase.diagnosticStage || '';
           checkpoint.currentCase.phase = 'case-failed';
           checkpoint.currentCase.error = reportedFailureReason;
@@ -10421,6 +11209,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
             ...(captureOnlyForShortcut ? { captureStatus: 'failed' } : {}),
             reason: reportedFailureReason,
             failureStage,
+            ...(dispatchProof ? { dispatchProof } : {}),
             preActionConversationId: checkpoint.currentCase.preActionConversationId || '',
             postActionConversationId: checkpoint.currentCase.postActionConversationId || '',
             ...(checkpoint.currentCase.newConversationBlankHomeStatus
@@ -10478,6 +11267,7 @@ export async function runLiveShortcutActivationProbes(page, context, options = {
                 ...(checkpoint.completedCases.at(-1)?.studyTargetPresence
                   ? { studyTargetPresence: checkpoint.completedCases.at(-1).studyTargetPresence }
                   : {}),
+                ...(dispatchProof ? { dispatchProof } : {}),
                 reason: error?.message || String(error) || 'Unknown live probe failure',
                 observedSelector: '',
                 observedTextSnippet: '',

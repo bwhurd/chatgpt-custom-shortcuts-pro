@@ -65,7 +65,7 @@
       <!-- Model Picker six-column rows are injected by popup.js (see modelPickerInputsGridInitV2 IIFE) -->
       <div id="mp-grid-anchor">
         <input class="key-input" id="shortcutKeyToggleChatWork" data-sync="shortcutKeyToggleChatWork"
-          maxlength="12" name="shortcutKeyToggleChatWork" type="text" value="" hidden />
+          maxlength="12" name="shortcutKeyToggleChatWork" type="text" value="w" hidden />
       </div>
 
       <section id="mp-effort-grid" class="mp-effort-grid" aria-labelledby="mp-effort-heading">
@@ -348,6 +348,21 @@
           <span></span>
         </label>
       </div>
+      <!-- ### Auto-expand Composer ### -->
+      <div class="shortcut-item">
+        <div class="shortcut-label">
+          <span class="i18n" id="autoExpandComposerLabel" data-i18n="label_auto_expand_composer">
+            Auto-expand Composer
+          </span>
+          <span class="material-symbols-outlined info-icon info-icon-tooltip" tabindex="0"
+            data-tooltip="__MSG_tt_auto_expand_composer__">info</span>
+        </div>
+        <label class="p-form-switch">
+          <input id="autoExpandComposerEnabled" data-sync="autoExpandComposerEnabled" name="autoExpandComposerEnabled"
+            type="checkbox" aria-labelledby="autoExpandComposerLabel" />
+          <span></span>
+        </label>
+      </div>
       <!-- ### Toggle Word Wrap in Codeboxes ### -->
       <div class="shortcut-item">
         <div class="shortcut-label">
@@ -404,7 +419,21 @@
         <div class="shortcut-keys">
           <span class="key-text platform-alt-label"> Alt + </span>
           <input class="key-input" id="shortcutKeyActivateInput" data-sync="shortcutKeyActivateInput" maxlength="12"
-            name="shortcutKeyActivateInput" type="text" value="w" />
+            name="shortcutKeyActivateInput" type="text" value="" />
+        </div>
+      </div>
+      <!-- ### Toggle Composer Expansion ### -->
+      <div class="shortcut-item">
+        <div class="shortcut-label">
+          <span class="i18n" id="composerExpansionShortcutLabel" data-i18n="label_toggle_composer_expansion">
+            Toggle Composer Expansion
+          </span>
+        </div>
+        <div class="shortcut-keys">
+          <span class="key-text platform-alt-label"> Alt + </span>
+          <input class="key-input" id="shortcutKeyToggleComposerExpansion" data-sync="shortcutKeyToggleComposerExpansion"
+            maxlength="12" name="shortcutKeyToggleComposerExpansion" type="text" value=""
+            aria-labelledby="composerExpansionShortcutLabel" />
         </div>
       </div>
       <!-- ### Toggle Sidebar ### -->
@@ -443,21 +472,6 @@
           <span class="key-text platform-alt-label"> Alt + </span>
           <input class="key-input" id="shortcutKeyShare" data-sync="shortcutKeyShare" maxlength="12"
             name="shortcutKeyShare" type="text" value="" />
-        </div>
-      </div>
-      <!-- ### Custom GPT New Conversation ### -->
-      <div class="shortcut-item" style="padding-block: 0 !important">
-        <div class="shortcut-label">
-          <span class="i18n" data-i18n="label_NewGptConversation">
-            New Custom GPT Conversation
-          </span>
-          <span class="material-symbols-outlined info-icon info-icon-tooltip" tabindex="0"
-            data-tooltip="__MSG_tt_NewGptConversation__">info</span>
-        </div>
-        <div class="shortcut-keys">
-          <span class="key-text platform-alt-label"> Alt + </span>
-          <input class="key-input" id="shortcutKeyNewGptConversation" data-sync="shortcutKeyNewGptConversation"
-            maxlength="12" name="shortcutKeyNewGptConversation" type="text" value="" />
         </div>
       </div>
       <!-- ((( Scroll Group ))) -->

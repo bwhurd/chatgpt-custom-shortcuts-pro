@@ -312,8 +312,8 @@ test('prepare/capture-only selects registered probe states and leaves activation
   const definitions = await getProbeDefinitions();
   const actionIds = core.getProbeOnlyCaptureActionIds();
 
-  assert.equal(definitions.length, 13);
-  // SendEdit also captures its Edit opener, so 13 states use 12 preparation actions.
+  assert.equal(definitions.length, 12);
+  // SendEdit also captures its Edit opener, so 12 states use 11 preparation actions.
   assert.deepEqual(actionIds, [
     'shortcutKeyCopyAllCodeBlocks',
     'shortcutKeyToggleCodeboxWrap',
@@ -321,7 +321,6 @@ test('prepare/capture-only selects registered probe states and leaves activation
     'shortcutKeyClickSendButton',
     'shortcutKeyClickStopButton',
     'shortcutKeyTemporaryChat',
-    'shortcutKeyNewGptConversation',
     'shortcutKeyNewConversation',
     'shortcutKeyStudy',
     'shortcutKeyDeepResearch',
@@ -357,16 +356,16 @@ test('prepare/capture-only selects registered probe states and leaves activation
 test('deferred activation requires a current action with registered target evidence', async () => {
   const core = await coreModule;
   const shortcuts = [
-    { actionId: 'shortcutKeyNewGptConversation' },
+    { actionId: 'shortcutKeyDeepResearch' },
     { actionId: 'shortcutKeyClickStopButton' },
   ];
 
   assert.deepEqual(
     core.resolveDeferredActivationActionIds(
-      ['shortcutKeyNewGptConversation', 'shortcutKeyNewGptConversation'],
+      ['shortcutKeyDeepResearch', 'shortcutKeyDeepResearch'],
       shortcuts,
     ),
-    ['shortcutKeyNewGptConversation'],
+    ['shortcutKeyDeepResearch'],
   );
   assert.throws(
     () => core.resolveDeferredActivationActionIds(['shortcutKeyUnknown'], shortcuts),
@@ -376,6 +375,11 @@ test('deferred activation requires a current action with registered target evide
     () =>
       core.resolveDeferredActivationActionIds(['shortcutKeySearchConversationHistory'], shortcuts),
     /requires a current shortcut with a registered target capture/,
+  );
+  assert.throws(
+    () => core.resolveDeferredActivationActionIds(['shortcutKeyNewGptConversation'], shortcuts),
+    /requires a current shortcut with a registered target capture/,
+    'a retired shortcut cannot be deferred as though it remained in the inventory',
   );
 });
 
@@ -492,6 +496,9 @@ test('two-turn fixture dependency follows selected action and fixed-contract met
   const searchChats = inventory.shortcuts.find(
     (row) => row.actionId === 'shortcutKeySearchConversationHistory',
   );
+  const codeboxWrap = inventory.shortcuts.find(
+    (row) => row.actionId === 'shortcutKeyToggleCodeboxWrap',
+  );
   const scrollShortcuts = inventory.shortcuts.filter((row) => {
     const setup = String(row.activationProbeSetup || '');
     return (
@@ -503,6 +510,7 @@ test('two-turn fixture dependency follows selected action and fixed-contract met
   assert.ok(sendEdit);
   assert.ok(copyAllMessages);
   assert.ok(searchChats);
+  assert.ok(codeboxWrap);
   assert.equal(scrollShortcuts.length, 6);
   for (const shortcut of scrollShortcuts) {
     assert.equal(
@@ -524,10 +532,36 @@ test('two-turn fixture dependency follows selected action and fixed-contract met
   );
   assert.equal(
     core.requiresAuditOwnedTwoTurnFixture({
+      onlyActionIds: [codeboxWrap.actionId],
+      shortcuts: inventory.shortcuts,
+    }),
+    true,
+    `${codeboxWrap.actionId} requires the audit-owned code-block fixture`,
+  );
+  assert.equal(
+    core.requiresAuditOwnedTwoTurnFixture({
       onlyActionIds: [sendEdit.actionId, searchChats.actionId],
       shortcuts: inventory.shortcuts,
     }),
     false,
+  );
+  assert.equal(
+    core.requiresAuditOwnedTwoTurnFixture({
+      onlyActionIds: [sendEdit.actionId],
+      shortcuts: inventory.shortcuts,
+      wideConversationCaptureRequired: true,
+    }),
+    true,
+    'focused probe runs still prepare the fixture required by the wide conversation captures',
+  );
+  assert.equal(
+    core.requiresAuditOwnedTwoTurnFixture({
+      onlyActionIds: [sendEdit.actionId],
+      phase: 'model',
+      wideConversationCaptureRequired: true,
+    }),
+    false,
+    'model-only runs do not prepare conversation fixtures',
   );
   assert.equal(
     core.requiresAuditOwnedTwoTurnFixture({
@@ -1046,6 +1080,42 @@ test('production blank-home wait and semantic snapshot ignore retained hidden tu
   assert.equal(proof.status, 'pass');
 });
 
+test('audit fixture readiness waits for rendered user and assistant turns', async () => {
+  const core = await coreModule;
+  const fixtureUrl = 'https://chatgpt.com/c/audit-owned';
+  const hiddenParent = new FakeHTMLElement({ attributes: { 'aria-hidden': 'true' } });
+  const makeMessage = () => new FakeHTMLElement({ parentElement: hiddenParent });
+  const users = [makeMessage(), makeMessage()];
+  const assistants = [makeMessage(), makeMessage()];
+  const page = {
+    async waitForFunction(callback, input, options) {
+      assert.equal(input.expectedUrl, fixtureUrl);
+      assert.equal(options.timeout, 30000);
+      const ready = runInNewContext(`(${callback.toString()})(input)`, {
+        input,
+        window: { location: { href: fixtureUrl } },
+        document: {
+          querySelectorAll(selector) {
+            if (selector === input.userMessageSelectors[0]) return users;
+            if (selector === input.assistantMessageSelectors[0]) return assistants;
+            return [];
+          },
+        },
+        HTMLElement: FakeHTMLElement,
+        getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
+      });
+      if (!ready) throw new Error('audit fixture turns are not rendered');
+    },
+  };
+
+  await assert.rejects(
+    core.waitForAuditOwnedFixtureContent(page, fixtureUrl),
+    /audit fixture turns are not rendered/,
+  );
+  delete hiddenParent.attributes['aria-hidden'];
+  await core.waitForAuditOwnedFixtureContent(page, fixtureUrl);
+});
+
 test('probe capture failures stay separate from semantics and wrap capture needs observed enabled state', async () => {
   const core = await coreModule;
   const definitions = await getProbeDefinitions();
@@ -1064,7 +1134,7 @@ test('probe capture failures stay separate from semantics and wrap capture needs
   assert.ok(wrapDefinition);
   assert.ok(sendDefinition);
   assert.ok(codeDefinition);
-  assert.ok(gptDefinition);
+  assert.equal(gptDefinition, undefined, 'the retired GPT shortcut has no capture state');
 
   let evaluationCount = 0;
   const assistantContainer = new FakeHTMLElement({ outerHTML: '<article>assistant</article>' });
@@ -1189,88 +1259,457 @@ test('probe capture failures stay separate from semantics and wrap capture needs
   );
   assert.equal(privateConversationCapture.status, 'deferred');
   assert.equal(blankHomeCaptureCount, 1);
+});
 
-  const gptTrigger = new FakeHTMLElement({
-    outerHTML:
-      '<button id="radix-gpt-trigger" aria-controls="radix-gpt-menu" aria-haspopup="menu" aria-expanded="true"><svg><path d="M15.6981 9.04712"></path><path d="M4.69806 9.04712"></path><path d="M10.2003 9.04712"></path></svg></button>',
-    attributes: {
-      id: 'radix-gpt-trigger',
-      'aria-controls': 'radix-gpt-menu',
-      'aria-haspopup': 'menu',
-      'aria-expanded': 'true',
-    },
-  });
-  const header = new FakeHTMLElement({
-    queryAllResults: {
-      'button[aria-haspopup="menu"]:has(svg path[d^="M15.6981 9.04712"]):has(svg path[d^="M4.69806 9.04712"]):has(svg path[d^="M10.2003 9.04712"])':
-        [gptTrigger],
-    },
-  });
-  const menuItem = new FakeHTMLElement({
-    outerHTML:
-      '<div role="menuitem"><svg><use href="#square-and-pencil-light-16"></use></svg>New Chat</div>',
-    closestResults: { '[aria-hidden="true"]': null },
-  });
-  const targetIcon = new FakeHTMLElement({
-    closestResults: {
-      '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]': menuItem,
-    },
-  });
-  const menu = new FakeHTMLElement({
-    attributes: {
-      id: 'radix-gpt-menu',
-      role: 'menu',
-      'data-radix-menu-content': '',
-      'data-state': 'open',
-    },
-    queryAllResults: {
-      'svg use[href*="#square-and-pencil-light-16"]': [targetIcon],
-      'svg path[d^="M2.6687 11.333V8.66699C2.6687"]': [targetIcon],
-      'svg use[href*="#compose"]': [],
-      'svg use[href*="#3a5c87"]': [],
-    },
-  });
-  const gptDocument = {
-    body: { outerHTML: '<body>PRIVATE EXISTING CONVERSATION</body>' },
-    documentElement: { clientWidth: 1200, clientHeight: 800 },
-    querySelector(selector) {
-      return selector === '#page-header' ? header : null;
-    },
-    querySelectorAll(selector) {
-      return selector.includes('[role="menu"]') ? [menu] : [];
-    },
-    getElementById: () => null,
-  };
-  const gptPage = makeEvaluationPage(gptDocument);
-  const gptCapture = await core.captureSupplementalProbeArtifact(gptPage, gptDefinition);
-  assert.equal(gptCapture.status, 'captured');
-  assert.match(gptCapture.rawHtml, /aria-controls="radix-gpt-menu"/);
-  assert.match(gptCapture.rawHtml, /#square-and-pencil-light-16/);
-  assert.doesNotMatch(gptCapture.rawHtml, /PRIVATE EXISTING CONVERSATION/);
-
-  const unrelatedMenu = new FakeHTMLElement({
-    attributes: {
-      id: 'radix-unrelated-menu',
-      role: 'menu',
-      'data-radix-menu-content': '',
-      'data-state': 'open',
-    },
-    queryAllResults: {
-      'svg use[href*="#square-and-pencil-light-16"]': [targetIcon],
-      'svg path[d^="M2.6687 11.333V8.66699C2.6687"]': [],
-      'svg use[href*="#compose"]': [],
-      'svg use[href*="#3a5c87"]': [],
-    },
-  });
-  const unrelatedCapture = await core.captureSupplementalProbeArtifact(
-    makeEvaluationPage({
-      ...gptDocument,
-      querySelectorAll: (selector) => (selector.includes('[role="menu"]') ? [unrelatedMenu] : []),
-    }),
-    gptDefinition,
+test('blank-conversation wait predicate avoids CSP-blocked dynamic evaluation', async () => {
+  const core = await coreModule;
+  assert.doesNotMatch(
+    core.waitForVerifiedBlankConversationAfterShortcut.toString(),
+    /new Function\(/,
   );
-  assert.equal(unrelatedCapture.status, 'failed');
-  assert.match(unrelatedCapture.error, /No matching/);
+  assert.doesNotMatch(core.captureBlankHomePostconditionStatus.toString(), /new Function\(/);
+});
+
+test('committed-turn and thread-bottom page callbacks avoid CSP-blocked dynamic evaluation', async () => {
+  const core = await coreModule;
+  let waitPredicate;
+  let waitArguments;
+  await core.waitForCommittedUserTurn({
+    waitForFunction: async (predicate, args) => {
+      waitPredicate = predicate;
+      waitArguments = args;
+    },
+  });
+
+  assert.doesNotMatch(waitPredicate.toString(), /new Function\(/);
+  assert.equal(Object.hasOwn(waitArguments, 'composerTextReaderSource'), false);
+  assert.doesNotMatch(
+    core.captureRenderedThreadBottomBoundary.toString(),
+    /findRenderedThreadScrollRoot/,
+  );
+
+  const source = await readFile(
+    path.join(__dirname, 'playwright/lib/devscrape-wide-core.mjs'),
+    'utf8',
+  );
+  assert.match(
+    source,
+    /if \(captureType === 'thread-bottom'\) \{\s*const html = await page\.evaluate\(captureRenderedThreadBottomBoundary\);\s*if \(html\) return html;/,
+  );
+  assert.doesNotMatch(
+    source.slice(
+      source.indexOf('async function captureByType('),
+      source.indexOf('\nasync function ', source.indexOf('async function captureByType(') + 1),
+    ),
+    /new Function\(/,
+  );
+});
+
+test('turn hover filters out non-rendered wrappers before scrolling', async () => {
+  const core = await coreModule;
+  const filters = [];
+  const actions = [];
+  const selectors = [];
+  const visibleCandidates = {
+    count: async () => 0,
+    scrollIntoViewIfNeeded: async () => actions.push('scroll'),
+    hover: async () => actions.push('hover'),
+  };
+  const page = {
+    locator: (selector) => {
+      selectors.push(selector);
+      return {
+        filter(options) {
+          filters.push(options);
+          return { first: () => visibleCandidates };
+        },
+      };
+    },
+    waitForTimeout: async () => actions.push('wait'),
+  };
+
+  await core.hoverTurn(page, 'conversation-turn-1');
+
+  assert.equal(filters.length, 4);
+  assert.ok(filters.every((options) => options.visible === true));
+  assert.ok(
+    selectors.some((selector) => selector.includes('[data-chatgpt-search-unit-key$=":assistant"]')),
+  );
+  assert.deepEqual(actions, []);
+});
+
+test('turn hover waits until the More Actions control is CSS-exposed', async () => {
+  const core = await coreModule;
+  const selectors = [];
+  const actions = [];
+  let assistantUnitHoverCount = 0;
+  const page = {
+    locator(selector) {
+      selectors.push(selector);
+      const assistantUnit =
+        selector.includes('[data-chatgpt-search-unit-key$=":assistant"]') ||
+        selector.includes('[data-message-author-role="assistant"]');
+      const menuTrigger = selector.includes('.turn-action-controls button[aria-haspopup="menu"]');
+      if (menuTrigger) {
+        return {
+          evaluateAll: async () => assistantUnitHoverCount >= 2,
+        };
+      }
+      return {
+        filter() {
+          return {
+            first: () => ({
+              count: async () => (assistantUnit ? 1 : 0),
+              scrollIntoViewIfNeeded: async () => actions.push('scroll-assistant'),
+              hover: async () => {
+                actions.push(assistantUnit ? 'hover-assistant' : 'hover-other');
+                if (assistantUnit) assistantUnitHoverCount += 1;
+              },
+            }),
+          };
+        },
+      };
+    },
+    waitForTimeout: async (duration) => actions.push(`wait-${duration}`),
+  };
+
+  await core.hoverTurn(page, 'turn:fixture');
+
+  assert.ok(
+    selectors.some((selector) => selector.includes('[data-chatgpt-search-unit-key$=":assistant"]')),
+  );
+  assert.ok(
+    selectors.some((selector) =>
+      selector.includes('.turn-action-controls button[aria-haspopup="menu"]'),
+    ),
+  );
+  assert.match(core.hoverTurn.toString(), /style\.opacity !== '0'/);
+  assert.match(core.hoverTurn.toString(), /style\.pointerEvents !== 'none'/);
+  assert.deepEqual(actions, [
+    'scroll-assistant',
+    'wait-250',
+    'hover-assistant',
+    'wait-300',
+    'scroll-assistant',
+    'wait-250',
+    'hover-assistant',
+    'wait-300',
+  ]);
+});
+
+test('thread-bottom capture restores only its audit-owned fixture after Home-peek navigation', async () => {
+  const core = await coreModule;
+  const homeUrl = 'https://chatgpt.com/';
+  const fixtureUrl = 'https://chatgpt.com/c/audit-owned';
+  let currentUrl = homeUrl;
+  const events = [];
+  const waits = [];
+  const navigations = [];
+  const page = {
+    url: () => currentUrl,
+    goto: async (url, options) => {
+      events.push('goto');
+      navigations.push({ url, options });
+      currentUrl = url;
+    },
+    waitForFunction: async (predicate, args, options) => {
+      events.push('wait');
+      waits.push({ predicate, args, options });
+    },
+  };
+
+  const restored = await core.ensureAuditOwnedFixtureForConversationCapture(page, {
+    fixtureUrl,
+    fixtureOwnership: { kind: 'audit-owned' },
+  });
+
+  assert.equal(restored, true);
+  assert.equal(currentUrl, fixtureUrl);
+  assert.deepEqual(navigations, [{ url: fixtureUrl, options: { waitUntil: 'domcontentloaded' } }]);
+  assert.deepEqual(events, ['goto', 'wait', 'wait']);
+  assert.equal(waits.length, 2);
+  assert.match(waits[1].predicate.toString(), /conversation-turn-/);
+  assert.match(waits[1].predicate.toString(), /data-chatgpt-search-unit-key/);
+  assert.match(waits[1].predicate.toString(), /webpage-citation-pill/);
+  assert.equal(waits[1].args, fixtureUrl);
+  assert.equal(waits[1].options.timeout, 30000);
+
+  const unownedNavigations = [];
+  const unownedRestored = await core.ensureAuditOwnedFixtureForConversationCapture(
+    {
+      url: () => homeUrl,
+      goto: async (url) => unownedNavigations.push(url),
+    },
+    { fixtureUrl },
+  );
+  assert.equal(unownedRestored, false);
+  assert.deepEqual(unownedNavigations, []);
+});
+
+test('control shortcut dispatch uses one combined trusted Playwright chord', async () => {
+  const core = await coreModule;
+  const presses = [];
+
+  await core.dispatchControlKeyboardChord(
+    {
+      keyboard: {
+        press: async (key, options) => presses.push({ key, options }),
+      },
+    },
+    'Enter',
+  );
+
+  assert.deepEqual(presses, [{ key: 'Control+Enter', options: { delay: 120 } }]);
+});
+
+test('keyboard dispatch diagnostics expose key codes and modifiers without page text', async () => {
+  const core = await coreModule;
+  const keydowns = [
+    { code: 'ControlLeft', ctrlKey: true, isTrusted: true, defaultPrevented: false },
+    {
+      code: 'Enter',
+      key: 'Enter',
+      ctrlKey: true,
+      isTrusted: true,
+      defaultPrevented: true,
+      text: 'private audit prompt',
+    },
+  ];
+  const page = {
+    evaluate: async (callback, expectedCode) =>
+      runInNewContext(`(${callback.toString()})(${JSON.stringify(expectedCode)})`, {
+        window: { __CGCSP_LIVE_SHORTCUT_PROBE__: { state: { keydowns } } },
+      }),
+  };
+
+  const evidence = await core.readLiveProbeKeyboardEvidence(page, 'Enter');
+
+  assert.equal(evidence.observerAvailable, true);
+  assert.equal(evidence.observedKeydownCount, 2);
+  assert.deepEqual(evidence.observedKeydownCodes, ['ControlLeft', 'Enter']);
+  assert.equal(evidence.matchingKeydownCount, 1);
+  assert.equal(evidence.keydown.ctrlKey, true);
+  assert.equal(evidence.keydown.isTrusted, true);
+  assert.equal(evidence.keydown.defaultPrevented, true);
+  assert.doesNotMatch(JSON.stringify(evidence), /private audit prompt/);
+});
+
+test('committed-user-turn timeout diagnostics expose counts without page text', async () => {
+  const core = await coreModule;
+  const diagnostics = {
+    userMessageCount: 2,
+    latestUserMessageTextLength: 24,
+    visibleComposerCount: 1,
+    composerTextLength: 24,
+    composerHasText: true,
+    systemSelectionCount: 0,
+    composerFocused: true,
+    visibleSendButtonCount: 1,
+    enabledSendButtonCount: 1,
+  };
+  const page = {
+    waitForFunction: async () => {
+      throw new Error('page.waitForFunction: Timeout 20000ms exceeded.');
+    },
+    evaluate: async () => diagnostics,
+  };
+
+  await assert.rejects(
+    () => core.waitForCommittedUserTurn(page),
+    (error) => {
+      assert.match(error.message, /Committed-turn state:/);
+      assert.match(error.message, /"userMessageCount":2/);
+      assert.match(error.message, /"enabledSendButtonCount":1/);
+      assert.doesNotMatch(error.message, /PRIVATE TRANSCRIPT|PRIVATE DRAFT/);
+      return true;
+    },
+  );
+});
+
+test('semantic composer text ignores rendered placeholder content and preserves text nodes', async () => {
+  const core = await coreModule;
+  const element = new FakeHTMLElement();
+  element.textContent = '';
+  element.innerText = '\u200b';
+  const sandbox = {
+    element,
+    HTMLElement: FakeHTMLElement,
+    HTMLInputElement: class FakeInputElement {},
+    HTMLTextAreaElement: class FakeTextAreaElement {},
+  };
+  const readText = (value) =>
+    runInNewContext(`(${core.readComposerTextForSemanticProof.toString()})(element)`, {
+      ...sandbox,
+      element: value,
+    });
+
+  assert.equal(readText(element), '');
+  element.textContent = 'owned draft';
+  element.innerText = 'owned draft';
+  assert.equal(readText(element), 'owned draft');
+
+  for (const [remainingText, expected] of [
+    ['\u200b', ''],
+    ['preserve this user draft', 'preserve this user draft'],
+  ]) {
+    const clone = new FakeHTMLElement();
+    clone.textContent = 'Create image';
+    clone.innerText = 'Create image';
+    const selection = {
+      remove() {
+        clone.textContent = remainingText;
+        clone.innerText = remainingText;
+      },
+    };
+    const selectionSelector =
+      '[data-inline-selection-pill][data-system-hint-type], [data-prompt-link-href="app://connector_openai_deep_research"][data-appearance="inline-mention"]';
+    clone.querySelectorAll = (selector) => (selector === selectionSelector ? [selection] : []);
+    const composerWithSelection = new FakeHTMLElement();
+    composerWithSelection.querySelectorAll = (selector) =>
+      selector === selectionSelector ? [selection] : [];
+    composerWithSelection.cloneNode = () => clone;
+
+    assert.equal(readText(composerWithSelection), expected);
+  }
+});
+
+test('composer tool activation proof requires a selected state and restoration', async () => {
+  const { evaluateLiveProbeSemantic } = await coreModule;
+  const shortcut = { actionId: 'shortcutKeyCreateImage', activationProbeMode: 'click-target' };
+  const target = { targetId: 'composer-create-image-action' };
+  const before = {
+    composerTextHash: '0:811c9dc5',
+    composerHasText: false,
+    inlineSelectionPillCount: 0,
+    deepResearchAppLinkMentionCount: 0,
+    selectedDeepResearchMentionCount: 0,
+  };
+  const activated = { ...before, inlineSelectionPillCount: 1 };
+  const restored = { ...before, composerTextHash: '2:placeholder-whitespace' };
+  const proof = evaluateLiveProbeSemantic(shortcut, target, before, restored, null, false, {
+    composerToolSelection: {
+      activationSnapshot: activated,
+      deactivationSnapshot: restored,
+      toggleOffDispatched: true,
+    },
+  });
+  assert.equal(proof.status, 'pass');
+
+  const notRestored = evaluateLiveProbeSemantic(shortcut, target, before, activated, null, false, {
+    composerToolSelection: {
+      activationSnapshot: activated,
+      deactivationSnapshot: activated,
+      toggleOffDispatched: true,
+    },
+  });
+  assert.equal(notRestored.status, 'fail');
+});
+
+test('shortcut dispatch brings ChatGPT forward and verifies composer focus after setup', async () => {
+  const core = await coreModule;
+  const calls = [];
+  let focused = false;
+  const composerNode = {
+    ownerDocument: null,
+    contains: (node) => node === composerNode,
+  };
+  composerNode.ownerDocument = {
+    get activeElement() {
+      return focused ? composerNode : null;
+    },
+  };
+  const composer = {
+    isVisible: async () => true,
+    click: async () => {
+      calls.push('click-composer');
+      focused = true;
+    },
+    focus: async () => {
+      calls.push('focus-composer');
+      focused = true;
+    },
+    evaluate: async (callback) => callback(composerNode),
+  };
+  const candidates = { count: async () => 1, nth: () => composer };
+  const page = {
+    bringToFront: async () => calls.push('bring-page-to-front'),
+    locator: () => candidates,
+  };
+
+  const result = await core.preparePageForShortcutDispatch(page, { focusComposer: true });
+
+  assert.deepEqual(calls, ['bring-page-to-front', 'click-composer', 'focus-composer']);
+  assert.deepEqual(result, { composerFocused: true });
+});
+
+test('message-scroll page proof receives its minimum delta explicitly', async () => {
+  const core = await coreModule;
+  let callbackSource = '';
+  let callbackArguments = null;
+  const page = {
+    async evaluate(callback, args) {
+      callbackSource = callback.toString();
+      callbackArguments = args;
+      return false;
+    },
+  };
+
+  await core.isDomStateProbeTargetReached(page, { targetId: 'message-scroll-up-delta' });
+
+  assert.equal(callbackArguments.messageScrollMinDeltaPx, 12);
+  assert.match(callbackSource, /messageScrollMinDeltaPx/);
+  assert.doesNotMatch(callbackSource, /MESSAGE_SCROLL_MIN_DELTA_PX/);
+});
+
+test('extension storage helpers refuse to open a page without a resolved ID', async () => {
+  const core = await coreModule;
+  const context = {
+    newPage() {
+      assert.fail('An unresolved extension ID must not open an extension URL.');
+    },
+  };
+
+  await assert.rejects(
+    core.readExtensionSyncStorage(context, '', []),
+    /Could not resolve a loaded extension ID/,
+  );
+  await assert.rejects(
+    core.mutateExtensionSyncStorage(context, '', { op: 'set', payload: {} }),
+    /Could not resolve a loaded extension ID/,
+  );
+});
+
+test('attached profile extension resolution rejects a different unpacked checkout', async () => {
+  const core = await coreModule;
+  const profileDir = await mkdtemp(path.join(os.tmpdir(), 'probe-extension-profile-'));
+  try {
+    const defaultProfileDir = path.join(profileDir, 'Default');
+    await mkdir(defaultProfileDir, { recursive: true });
+    await writeFile(
+      path.join(defaultProfileDir, 'Secure Preferences'),
+      JSON.stringify({
+        extensions: {
+          settings: {
+            abcdefghijklmnopabcdefghijklmnop: {
+              path: path.join(profileDir, 'another-checkout', 'extension'),
+            },
+          },
+        },
+      }),
+    );
+    const context = {
+      serviceWorkers() {
+        assert.fail('An attached profile must not guess from unrelated service workers.');
+      },
+    };
+
+    await assert.rejects(
+      core.verifyExtensionRuntimeReachable(context, { extensionProfileDir: profileDir }),
+      /Could not find this checkout's unpacked extension in the active profile/,
+    );
+  } finally {
+    await rm(profileDir, { recursive: true, force: true });
+  }
 });
 
 test('Temporary Chat capture requires a unique visible sprite and prepares Chat mode when needed', async () => {
@@ -1499,16 +1938,10 @@ test('new probe captures stay scoped to observed controls and satisfy normalized
     },
     queryAllResults: { svg: [studySvg] },
   });
-  const openPlusButton = new FakeHTMLElement({
-    outerHTML:
-      '<button data-composer-navigation-target="add-context" aria-expanded="true">Add context</button>',
-    attributes: { 'data-composer-navigation-target': 'add-context', 'aria-expanded': 'true' },
-    tagName: 'button',
-  });
   const studyDocument = {
     body: new FakeHTMLElement({ tagName: 'body' }),
     querySelectorAll(selector) {
-      if (selector.includes('data-composer-navigation-target')) return [openPlusButton];
+      if (selector.includes('data-composer-navigation-target')) return [];
       if (
         selector ===
         'button[data-list-navigation-item="true"], div.__menu-item[tabindex], div[role="menuitem"], div[role="menuitemradio"], div[role="menuitemcheckbox"]'
@@ -1539,9 +1972,16 @@ test('new probe captures stay scoped to observed controls and satisfy normalized
     parentElement: studyMenu,
   });
   deepResearchItem.matches = (selector) => selector.includes('deep_research_app/icon.png');
+  const openPlusButton = new FakeHTMLElement({
+    outerHTML:
+      '<button data-composer-navigation-target="add-context" aria-expanded="true">Add context</button>',
+    attributes: { 'data-composer-navigation-target': 'add-context', 'aria-expanded': 'true' },
+    tagName: 'button',
+  });
   const deepResearchDocument = {
     ...studyDocument,
     querySelectorAll(selector) {
+      if (selector.includes('data-composer-navigation-target')) return [openPlusButton];
       const matches = studyDocument.querySelectorAll(selector);
       return matches.includes(studyItem) ? [deepResearchItem] : matches;
     },
@@ -1700,12 +2140,13 @@ test('new probe captures stay scoped to observed controls and satisfy normalized
     studyDefinition,
   );
   assert.equal(studyWithoutBlankProvenance.status, 'deferred');
-  const failedStudyCapture = await core.captureSupplementalProbeArtifact(
+  const studyCaptureWithoutOpenTrigger = await core.captureSupplementalProbeArtifact(
     makeEvaluationPage(noOpenStudyDocument, 'https://chatgpt.com/'),
     studyDefinition,
     { blankNewChatProvenance },
   );
-  assert.equal(failedStudyCapture.status, 'failed');
+  assert.equal(studyCaptureWithoutOpenTrigger.status, 'captured');
+  assert.match(studyCaptureWithoutOpenTrigger.rawHtml, /#book-open-light-16/);
 
   const missingActiveControl = await makeDictationCapture('probe-active-dictation-controls', [
     { path: 'M9.31697 3.08317', label: 'transcribe' },
@@ -1877,7 +2318,7 @@ test('Study semantic proof requires the selected control and a second-shortcut t
 test('supplemental artifacts replace deferred rows and write only to the existing scrape folder', async (t) => {
   const core = await coreModule;
   const definitions = await getProbeDefinitions();
-  assert.equal(definitions.length, 13);
+  assert.equal(definitions.length, 12);
   const expectedProbeTargets = [
     ['probe-edit-message-button', 'edit-message-button', '3l_Probe_EditMessageButton.txt'],
     [

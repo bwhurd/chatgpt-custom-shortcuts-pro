@@ -12,7 +12,7 @@ export async function runResponseCase(context, content, item, started) {
     proofScope: 'fixture-keyboard',
     startedMs: begin - started,
     pathScope:
-      'Real response-menu helper and default production delays; native menu click or feedback focus only. Generation and new-chat lineage require external proof.',
+      'Real response-menu helper and default production delays. Generation and new-chat lineage require external proof.',
   };
   const page = await context.newPage();
   const errors = [];
@@ -70,8 +70,7 @@ export async function runResponseCase(context, content, item, started) {
       focus: document.activeElement.id,
       caret: document.activeElement.selectionStart,
     }));
-    assert.deepEqual(observed.clicks, feedback ? ['trigger'] : ['trigger', 'native-action']);
-    if (feedback) assert.equal(observed.caret, 'Improve answer'.length);
+    assert.deepEqual(observed.clicks, ['trigger', 'native-action']);
     Object.assign(row, {
       status: 'pass',
       chord: `Alt+${code}`,

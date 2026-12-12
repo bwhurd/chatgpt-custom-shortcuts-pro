@@ -13,7 +13,11 @@
   chrome.runtime.onInstalled.addListener(async ({ reason }) => {
     if (reason !== 'install' && reason !== 'update') return;
     try {
-      await chrome.storage.sync.remove(['shortcutKeyPreviousThread', 'shortcutKeyNextThread']);
+      await chrome.storage.sync.remove([
+        'shortcutKeyPreviousThread',
+        'shortcutKeyNextThread',
+        'shortcutKeyNewGptConversation',
+      ]);
     } catch {}
   });
   const POPUP_URL_BASE = chrome.runtime.getURL('popup.html');

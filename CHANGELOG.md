@@ -6,9 +6,14 @@ If you don’t want to wait, go to the [CGCSP Git repo](https://github.com/bwhur
 
 ---
 
+#### 12.08.2026
+- Added: a configurable Toggle Composer Expansion shortcut and optional Auto-expand Composer with click-away collapse.
+
 #### 12.06.2026
+- Fixed: Ctrl+Backspace recognizes ChatGPT's Stop control when it is rendered as a submit button.
 - Fixed: Temporary Chat recognizes ChatGPT's current Incognito control.
 - Fixed: Dictation shortcuts recognize ChatGPT's current recording, cancel, stop, and transcribe controls.
+- Removed: New Custom GPT Conversation shortcut, because ChatGPT no longer exposes its GPT-specific menu target.
 
 #### 12.05.2026
 - Added: optional mini sidebar usage readout with left-aligned 5-hour and weekly percentages (`5h` / `wk`) above the Usage button.

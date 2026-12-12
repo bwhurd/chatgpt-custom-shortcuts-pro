@@ -10,6 +10,9 @@
     'form[data-thread-find-composer="true"] div.ProseMirror[contenteditable="true"][role="textbox"]',
     'form[data-chatgpt-composer] [data-composer-markdown][contenteditable="true"][role="textbox"]',
   ]);
+  const EXPANSION_FORM_SELECTOR =
+    'form:is([data-chatgpt-composer], [data-thread-find-composer="true"])';
+  const EXPANSION_TOGGLE_SELECTOR = 'button[type="button"][data-composer-expand-toggle]';
   const OPENER_SELECTORS = Object.freeze([
     'form[data-thread-find-composer="true"] button[data-composer-navigation-target="add-context"]',
     'form[data-chatgpt-composer] button[data-composer-navigation-target="add-context"]',
@@ -71,11 +74,12 @@
   }) {
     const view = document.defaultView;
     let studyInFlight = false;
-    const eligible = (element) =>
+    let stopAutoExpansion = null;
+    const isConnectedAndEnabled = (element) =>
       !!element?.isConnected &&
       !element.disabled &&
-      element.getAttribute('aria-disabled') !== 'true' &&
-      isVisible(element);
+      element.getAttribute('aria-disabled') !== 'true';
+    const eligible = (element) => isConnectedAndEnabled(element) && isVisible(element);
     const diagnostic = (actionId, targetId) => ({
       actionId,
       targetId,
@@ -152,6 +156,254 @@
       const element = choices.length === 1 ? choices[0] : null;
       if (element) record.selected = { tag: element.tagName.toLowerCase(), role: 'textbox', rule };
       return { element, diagnostic: record };
+    }
+
+    function resolveExpansionOwner() {
+      const { element: editor } = resolveComposer();
+      const form = editor?.closest(EXPANSION_FORM_SELECTOR);
+      return form ? { editor, form } : null;
+    }
+
+    function resolveExpansion(owner = resolveExpansionOwner(), visible = isVisible) {
+      if (!owner) return null;
+      const { editor, form } = owner;
+      if (
+        !isConnectedAndEnabled(editor) ||
+        editor.closest(EXPANSION_FORM_SELECTOR) !== form ||
+        !visible(editor)
+      ) {
+        return null;
+      }
+
+      const buttons = [...form.querySelectorAll(EXPANSION_TOGGLE_SELECTOR)].filter(
+        (button) =>
+          isConnectedAndEnabled(button) && !button.matches(':disabled') && visible(button),
+      );
+      if (buttons.length !== 1) return null;
+
+      const [button] = buttons;
+      const pressed = button.getAttribute('aria-pressed');
+      if (pressed !== 'true' && pressed !== 'false') return null;
+
+      const expanded = pressed === 'true';
+      const body = editor.closest('[data-composer-body][data-composer-expandable]');
+      if (body && form.contains(body) && body.hasAttribute('data-composer-expanded') !== expanded) {
+        return null;
+      }
+      return { editor, form, button, expanded };
+    }
+
+    function toggleExpansion() {
+      const target = resolveExpansion();
+      if (!target) return false;
+      target.button.click();
+      return true;
+    }
+
+    function startAutoExpansion() {
+      const listeners = new view.AbortController();
+      const capture = { capture: true, signal: listeners.signal };
+      const listen = { signal: listeners.signal };
+      const observer = new view.MutationObserver(scheduleExpansion);
+      const resize = new view.ResizeObserver(scheduleExpansion);
+      let route = view.location.href;
+      let session = null;
+      let pointerOwner = null;
+      let frame = null;
+      let outsideTimer = null;
+      let automaticToggle = false;
+
+      function stopWatching() {
+        observer.disconnect();
+        resize.disconnect();
+        if (frame !== null) view.cancelAnimationFrame(frame);
+        frame = null;
+      }
+
+      function reset() {
+        stopWatching();
+        if (outsideTimer !== null) view.clearTimeout(outsideTimer);
+        outsideTimer = null;
+        pointerOwner = null;
+        session = null;
+      }
+
+      function routeChanged() {
+        if (route === view.location.href) return false;
+        route = view.location.href;
+        reset();
+        return true;
+      }
+
+      function scheduleExpansion() {
+        if (frame !== null || !session || session.manualCollapse || routeChanged()) return;
+        frame = view.requestAnimationFrame(() => {
+          frame = null;
+          if (routeChanged() || !session) return;
+          if (!session.editor.contains(document.activeElement)) {
+            stopWatching();
+            return;
+          }
+          const target = resolveExpansion(session);
+          if (!target || target.expanded) {
+            session.attemptedButton = null;
+            return;
+          }
+          if (session.manualCollapse || session.attemptedButton === target.button) return;
+          session.attemptedButton = target.button;
+          clickAutomatically(target.button);
+        });
+      }
+
+      function watchFocusedEditor() {
+        if (automaticToggle) return;
+        routeChanged();
+        const active = document.activeElement;
+        if (!INPUT_SELECTORS.some((selector) => active?.closest(selector))) return;
+
+        const owner = resolveExpansionOwner();
+        if (!owner?.editor.contains(active)) return;
+        if (session?.editor !== owner.editor || session.form !== owner.form || session.left) {
+          stopWatching();
+          session = { ...owner, left: false, manualCollapse: false, attemptedButton: null };
+        }
+        if (session.manualCollapse) return;
+        observer.observe(owner.form, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: [
+            'aria-disabled',
+            'aria-hidden',
+            'aria-pressed',
+            'class',
+            'disabled',
+            'hidden',
+            'inert',
+            'style',
+            'type',
+            'data-composer-expand-toggle',
+            'data-composer-expandable',
+            'data-composer-expanded',
+          ],
+        });
+        resize.observe(owner.editor);
+        scheduleExpansion();
+      }
+
+      function onFocusOut(event) {
+        if (automaticToggle || !session?.form.contains(event.target)) return;
+        if (!session.form.contains(event.relatedTarget)) session.left = true;
+        if (!session.editor.contains(event.relatedTarget)) stopWatching();
+      }
+
+      function clickAutomatically(button, restoreFocus = null) {
+        automaticToggle = true;
+        try {
+          button.click();
+          restoreFocus?.();
+        } finally {
+          automaticToggle = false;
+        }
+      }
+
+      function collapseOutside(original) {
+        const previousFocus = document.activeElement;
+        const outsideDialog = previousFocus?.closest('[role="dialog"], [aria-modal="true"]');
+        // An outside dialog can mask the entire background while the composer
+        // remains rendered. Recheck the exact button identified before the mask.
+        const target = resolveExpansion(original, (element) => {
+          const { width, height } = element.getBoundingClientRect();
+          const ariaHidden = element.closest('[aria-hidden="true"]');
+          const maskedByOutsideDialog =
+            outsideDialog &&
+            ariaHidden !== original.form &&
+            ariaHidden?.contains(original.form) &&
+            !ariaHidden.contains(outsideDialog);
+          return (
+            width > 0 &&
+            height > 0 &&
+            view.getComputedStyle(element).visibility === 'visible' &&
+            !element.closest('[hidden], [inert]') &&
+            (!ariaHidden || maskedByOutsideDialog)
+          );
+        });
+        if (target?.button !== original.button || !target.expanded) return;
+        clickAutomatically(target.button, () => {
+          if (!target.editor.contains(document.activeElement)) return;
+          if (previousFocus?.isConnected && !target.form.contains(previousFocus)) {
+            previousFocus.focus?.({ preventScroll: true });
+          }
+          if (target.editor.contains(document.activeElement)) document.activeElement.blur();
+        });
+      }
+
+      function onPointerDown(event) {
+        if (!event.isTrusted || event.button !== 0) return;
+        routeChanged();
+        // Pointer focus can move to another composer before the click is dispatched.
+        pointerOwner = session ?? resolveExpansionOwner();
+      }
+
+      function onClick(event) {
+        if (automaticToggle || routeChanged()) return;
+        const pointer = event.isTrusted && event.detail > 0;
+        const owner = (pointer && pointerOwner) || session || resolveExpansionOwner();
+        if (pointer) pointerOwner = null;
+        if (!owner) return;
+
+        const path = event.composedPath();
+        if (path.includes(owner.form)) {
+          const clickedToggle = event.target?.closest?.(EXPANSION_TOGGLE_SELECTOR);
+          if (session?.editor === owner.editor && clickedToggle) {
+            const target = resolveExpansion(owner);
+            if (!target?.expanded || target.button !== clickedToggle) return;
+            // Explicit native clicks and the configured shortcut use the same toggle.
+            session.manualCollapse = true;
+            session.left = false;
+            stopWatching();
+          }
+          if (event.isTrusted && path.includes(owner.editor)) watchFocusedEditor();
+          return;
+        }
+        if (!event.isTrusted) return;
+
+        if (session?.editor === owner.editor) {
+          session.left = true;
+          stopWatching();
+        }
+        const target = resolveExpansion(owner);
+        if (!target?.expanded) return;
+        if (outsideTimer !== null) view.clearTimeout(outsideTimer);
+        outsideTimer = view.setTimeout(() => {
+          outsideTimer = null;
+          if (!routeChanged()) collapseOutside(target);
+        }, 0);
+      }
+
+      document.addEventListener('focusin', watchFocusedEditor, capture);
+      document.addEventListener('focusout', onFocusOut, capture);
+      document.addEventListener('pointerdown', onPointerDown, capture);
+      document.addEventListener('click', onClick, capture);
+      view.navigation?.addEventListener('currententrychange', routeChanged, listen);
+      view.addEventListener('popstate', routeChanged, listen);
+      view.addEventListener('hashchange', routeChanged, listen);
+      view.addEventListener('pagehide', reset, listen);
+      view.addEventListener('pageshow', watchFocusedEditor, listen);
+      watchFocusedEditor();
+      return () => {
+        reset();
+        listeners.abort();
+      };
+    }
+
+    function setAutoExpandEnabled(enabled) {
+      if (enabled === true) {
+        stopAutoExpansion ??= startAutoExpansion();
+      } else {
+        stopAutoExpansion?.();
+        stopAutoExpansion = null;
+      }
     }
 
     function inspectWithComposer(targetId, composer) {
@@ -492,7 +744,24 @@
         studyInFlight = false;
       }
     }
-    return Object.freeze({ inspect, inspectBatch, focus, study });
+    return Object.freeze({
+      inspect,
+      inspectBatch,
+      focus,
+      study,
+      resolveExpansion,
+      toggleExpansion,
+      setAutoExpandEnabled,
+    });
   }
-  return { OWNER, INPUT_SELECTORS, OPENER_SELECTORS, STUDY_ICON_TOKENS, targets, create };
+  return {
+    OWNER,
+    INPUT_SELECTORS,
+    EXPANSION_FORM_SELECTOR,
+    EXPANSION_TOGGLE_SELECTOR,
+    OPENER_SELECTORS,
+    STUDY_ICON_TOKENS,
+    targets,
+    create,
+  };
 });

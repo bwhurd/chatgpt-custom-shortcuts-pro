@@ -6,8 +6,10 @@ import { chromium } from 'playwright';
 
 import {
   collectFreshCurrentModelCatalogActionProjection,
+  getUnavailableCapabilityStatus,
   refreshModelCatalogForValidation,
 } from './devscrape-wide-core.mjs';
+import { deriveFreshCapabilities } from './shortcut-capabilities.mjs';
 
 function makeCatalog({ surfaceMode = 'chat', scrapedAt = 150, integratedEffort = true } = {}) {
   return {
@@ -113,15 +115,20 @@ function makePickerMarkup({
   duplicateMenus = 0,
   duplicateViews = 0,
   duplicateTriggers = 0,
+  expandedTriggerIndexes = [0],
   mode = 'chat',
 } = {}) {
-  const trigger = `
-    <button data-testid="model-switcher-dropdown-button" id="model-picker-trigger" aria-haspopup="menu" aria-expanded="true">
+  const triggerCount = duplicateTriggers + 1;
+  const triggers = Array.from(
+    { length: triggerCount },
+    (_, index) => `
+    <button data-testid="model-switcher-dropdown-button" id="model-picker-trigger-${index}" aria-haspopup="menu" aria-expanded="${expandedTriggerIndexes.includes(index)}">
       ${mode === 'work' ? '<span data-animated-slider-trigger="true"></span>' : ''}
       <span>Model</span>
-    </button>`;
+    </button>`,
+  ).join('');
   const menu = `
-    <div role="menu" data-radix-menu-content="" data-state="${menuState}" aria-labelledby="model-picker-trigger" ${inactive ? 'data-active="false"' : ''} style="width: 320px; min-height: 160px">
+    <div role="menu" data-radix-menu-content="" data-state="${menuState}" aria-labelledby="model-picker-trigger-${expandedTriggerIndexes[0] ?? 0}" ${inactive ? 'data-active="false"' : ''} style="width: 320px; min-height: 160px">
       ${Array.from(
         { length: duplicateViews + 1 },
         () => `
@@ -134,7 +141,7 @@ function makePickerMarkup({
     </div>`;
   return `
     <main style="padding: 20px">
-      ${trigger.repeat(duplicateTriggers + 1)}
+      ${triggers}
       ${menu.repeat(duplicateMenus + 1)}
     </main>`;
 }
@@ -264,6 +271,28 @@ test('collector reads an open active Simple menu from a real headless DOM and fa
     assert.equal(workProjection.status, 'pass');
     assert.equal(workProjection.profile, 'latest');
 
+    await installPickerMarkup(page, makePickerMarkup({ duplicateTriggers: 1 }));
+    const activeTriggerProjection = await collectFreshCurrentModelCatalogActionProjection(
+      page,
+      makeRefreshResult(),
+    );
+    assert.equal(activeTriggerProjection.status, 'pass');
+    assert.deepEqual(activeTriggerProjection.sliderRange, { min: 0, max: 2, value: 1 });
+    const capabilities = deriveFreshCapabilities({
+      currentModelCatalogActionProjection: activeTriggerProjection,
+    });
+    assert.equal(capabilities.dedicatedEffortControls, 'unavailable');
+    assert.equal(capabilities.proEffort, 'unknown');
+    for (const requiredCapabilities of [
+      ['dedicatedEffortControls'],
+      ['proEffort', 'dedicatedEffortControls'],
+    ]) {
+      assert.equal(
+        getUnavailableCapabilityStatus(requiredCapabilities, capabilities)?.status,
+        'not-applicable',
+      );
+    }
+
     const cases = [
       {
         name: 'closed model menu',
@@ -286,8 +315,13 @@ test('collector reads an open active Simple menu from a real headless DOM and fa
         issueCode: 'active-simple-view-not-unique',
       },
       {
-        name: 'duplicate model triggers',
-        markup: makePickerMarkup({ duplicateTriggers: 1 }),
+        name: 'multiple expanded model triggers',
+        markup: makePickerMarkup({ duplicateTriggers: 1, expandedTriggerIndexes: [0, 1] }),
+        issueCode: 'model-trigger-not-unique',
+      },
+      {
+        name: 'multiple collapsed model triggers',
+        markup: makePickerMarkup({ duplicateTriggers: 1, expandedTriggerIndexes: [] }),
         issueCode: 'model-trigger-not-unique',
       },
       {

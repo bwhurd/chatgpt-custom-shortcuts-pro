@@ -17,8 +17,11 @@ const productionViewport = { width: 784, height: 580 };
 const toggleKey = 'hidePastedLibraryFilesEnabled';
 const usagePercentagesToggleKey = 'showMiniSidebarUsagePercentagesEnabled';
 
-async function readSetting(page) {
-  return page.evaluate(async (key) => (await chrome.storage.sync.get(key))[key], toggleKey);
+async function readSetting(page, key = toggleKey) {
+  return page.evaluate(
+    async (storageKey) => (await chrome.storage.sync.get(storageKey))[storageKey],
+    key,
+  );
 }
 
 async function waitForPopupReady(page) {
@@ -185,10 +188,19 @@ popupTest(
     await expect
       .poll(() => readSetting(page), { message: 'Switch action must persist its exact sync key' })
       .toBe(changed);
+    const autoExpandKey = 'autoExpandComposerEnabled';
+    const autoExpand = page.locator(`#${autoExpandKey}`);
+    await expect(autoExpand).not.toBeChecked();
+    expect(await readSetting(page, autoExpandKey)).toBe(false);
+    await autoExpand.locator('..').click();
+    await expect(autoExpand).toBeChecked();
+    await expect.poll(() => readSetting(page, autoExpandKey)).toBe(true);
     await page.close();
     const reopened = await extension.open();
     await expect(reopened.locator(`#${toggleKey}`)).toBeChecked({ checked: changed });
     expect(await readSetting(reopened)).toBe(changed);
+    await expect(reopened.locator(`#${autoExpandKey}`)).toBeChecked();
+    expect(await readSetting(reopened, autoExpandKey)).toBe(true);
   },
 );
 

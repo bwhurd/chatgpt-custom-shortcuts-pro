@@ -24,6 +24,8 @@ function makeProductionFixturePage({
   let assistantMessageCount = 0;
   let sendCount = 0;
   let selected = false;
+  let plusOpen = false;
+  let webSearchSelected = false;
   const keyboardEvents = [];
   const navigations = [];
   const sentPrompts = [];
@@ -52,29 +54,67 @@ function makeProductionFixturePage({
     click: async () => {},
     evaluate: async (callback) => callback(editable),
   };
+  const plus = {
+    count: async () => 1,
+    nth: () => plus,
+    isVisible: async () => true,
+    scrollIntoViewIfNeeded: async () => {},
+    click: async () => {
+      plusOpen = !plusOpen;
+    },
+    evaluate: async (callback) =>
+      callback({
+        getAttribute: (name) => (name === 'aria-expanded' ? String(plusOpen) : null),
+      }),
+  };
+  const webSearch = {
+    count: async () => Number(plusOpen),
+    isVisible: async () => plusOpen,
+    click: async () => {
+      assert.equal(plusOpen, true);
+      plusOpen = false;
+      webSearchSelected = true;
+    },
+  };
   const page = {
     url: () => currentUrl,
     goto: async (url) => {
       navigations.push(url);
       currentUrl = url;
     },
-    waitForFunction: async (_predicate, argument) => {
+    waitForFunction: async (predicate, argument) => {
       if (argument && !Array.isArray(argument) && 'previousCount' in argument) {
         currentUrl = fixtureUrl;
       }
+      if (predicate.toString().includes('selectedVisibleForms')) {
+        assert.equal(webSearchSelected, true);
+        assert.equal(plusOpen, false);
+      }
     },
     waitForTimeout: async () => {},
-    locator: (selector) =>
-      selector.includes('prompt-textarea') || selector.includes('contenteditable')
-        ? locator
-        : {
-            count: async () => 0,
-            first() {
-              return this;
-            },
-          },
-    evaluate: async (_callback, argument) => {
+    locator: (selector) => {
+      if (selector.includes('prompt-textarea') || selector.includes('contenteditable')) {
+        return locator;
+      }
+      if (selector.includes('data-composer-navigation-target="add-context"')) return plus;
+      if (selector.includes('button[data-list-navigation-item="true"]')) return webSearch;
+      return {
+        count: async () => 0,
+        first() {
+          return this;
+        },
+      };
+    },
+    evaluate: async (callback, argument) => {
+      const source = callback.toString();
+      if (source.includes('Composer mode')) {
+        return { status: 'observed', chatPressed: true, workPressed: false };
+      }
+      if (source.includes('openComposerButton')) {
+        return plusOpen ? '<button role="menuitem">Web search</button>' : '';
+      }
       if (Array.isArray(argument)) {
+        if (sendCount === 1) assert.equal(webSearchSelected, true);
         sentPrompts.push(composerText);
         composerText = '';
         sendCount += 1;
@@ -89,6 +129,7 @@ function makeProductionFixturePage({
         assistantMessageCount,
         lastUserHash: userMessageCount ? `user-${userMessageCount}` : '',
         lastAssistantHash: assistantMessageCount ? `assistant-${assistantMessageCount}` : '',
+        hasComposer: true,
         composerHasText: Boolean(composerText.trim()),
       };
     },
@@ -216,11 +257,11 @@ test('production fixture creator recovers from transient composer lookup gaps be
   const fixtureUrl = `https://chatgpt.com/c/production-fixture-${randomUUID()}`;
   const provisionalUrl = `https://chatgpt.com/c/provisional-fixture-${randomUUID()}`;
   const checkpointPath = path.join(runDirectory.path, 'shortcut-audit-checkpoint.json');
-  const privateDraft = 'An unsent draft from the previous root-home visit';
+  const ownedDraft = 'this is a message I sent';
   const fixturePage = makeProductionFixturePage({
     fixtureUrl,
     provisionalUrl,
-    initialDraft: privateDraft,
+    initialDraft: ownedDraft,
     checkpointPath,
   });
 
@@ -253,7 +294,7 @@ test('production fixture creator recovers from transient composer lookup gaps be
       'scope',
       'status',
     ]);
-    assert.equal(JSON.stringify(checkpoint).includes(privateDraft), false);
+    assert.equal(JSON.stringify(checkpoint).includes(ownedDraft), false);
   } finally {
     await fs.rm(runDirectory.path, {
       recursive: true,
@@ -266,7 +307,15 @@ test('production fixture creator recovers from transient composer lookup gaps be
 
 test('production fixture creator reuses prepared home while rechecking draft and turn safety', async () => {
   const { prepareFreshAuditOwnedFixture, prepareNewConversationProbeState } = await coreModule;
-  for (const changedTurns of [false, true]) {
+  for (const { changedTurns, draft, failure } of [
+    { changedTurns: false, draft: 'this is a message I sent' },
+    { changedTurns: true, draft: '', failure: /not a zero-turn audit chat/ },
+    {
+      changedTurns: false,
+      draft: 'Draft appeared after home preparation',
+      failure: /outside the audit-owned draft allowlist/,
+    },
+  ]) {
     const runDirectory = await makeReservedRunDirectory();
     const fixtureUrl = `https://chatgpt.com/c/prepared-fixture-${randomUUID()}`;
     const fixturePage = makeProductionFixturePage({
@@ -277,13 +326,14 @@ test('production fixture creator reuses prepared home while rechecking draft and
     try {
       await prepareNewConversationProbeState(fixturePage.page, null);
       if (changedTurns) fixturePage.setUserMessageCount(1);
-      else fixturePage.setComposerText('Draft appeared after home preparation');
-      if (changedTurns) {
+      else fixturePage.setComposerText(draft);
+      if (failure) {
         await assert.rejects(
           prepareFreshAuditOwnedFixture(fixturePage.page, { runDirectory }),
-          /not a zero-turn audit chat/,
+          failure,
         );
         assert.equal(fixturePage.sentPrompts.length, 0);
+        assert.equal(fixturePage.currentText(), draft);
       } else {
         const ownership = await prepareFreshAuditOwnedFixture(fixturePage.page, { runDirectory });
         assert.equal(ownership.setupProof.userMessageCount, 2);

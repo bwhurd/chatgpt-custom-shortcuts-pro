@@ -289,12 +289,20 @@
       }),
       bySelectorList(
         'thread-bottom',
-        ['.thread-scroll-container', '#thread-bottom', '#thread-bottom-container'],
+        [
+          '.thread-scroll-container',
+          '#thread-bottom',
+          '#thread-bottom-container',
+          '[data-audit-thread-scroll-root="conversation"]',
+          '[data-audit-thread-scroll-root="document"]',
+        ],
         {
           matchGroups: [
             ['thread-scroll-container'],
             ['id="thread-bottom"'],
             ['id="thread-bottom-container"'],
+            ['data-audit-thread-scroll-root="conversation"'],
+            ['data-audit-thread-scroll-root="document"'],
           ],
           uiStateRefs: ['topbar-bottom-disabled-thread-bottom'],
         },
@@ -486,6 +494,19 @@
         notes:
           'Observed composers are contenteditable textboxes scoped to form[data-thread-find-composer="true"] or form[data-chatgpt-composer]; legacy unified-composer and thread-bottom-container targets are excluded.',
       }),
+      bySelectorList(
+        'composer-expand-toggle',
+        composerShortcuts?.EXPANSION_FORM_SELECTOR && composerShortcuts.EXPANSION_TOGGLE_SELECTOR
+          ? [
+              `${composerShortcuts.EXPANSION_FORM_SELECTOR} ${composerShortcuts.EXPANSION_TOGGLE_SELECTOR}`,
+            ]
+          : [],
+        {
+          searchNeedles: ['data-composer-expand-toggle', 'aria-pressed'],
+          notes:
+            'Native expansion toggle scoped to the active composer with a sufficiently long draft.',
+        },
+      ),
       bySelectorList('model-switcher-button', modelSwitcherButtonSelectors, {
         identifier: 'model-picker-opener',
         matchGroups: modelSwitcherButtonMatchGroups,
@@ -938,16 +959,6 @@
             'The current Add photos and files action is a list-navigation button matched by the observed M8 14.691667 SVG path; earlier observed path prefixes remain compatibility fallbacks, and the runtime rejects ambiguous visible matches.',
         },
       ),
-      byIconToken(
-        'new-gpt-conversation-item',
-        ['#square-and-pencil-light-16', '#compose', '#3a5c87'],
-        {
-          uiStateRefs: ['probe-new-gpt-conversation'],
-          probeOnly: true,
-          notes:
-            'The current New Chat row uses the square-and-pencil sprite; former compose tokens remain compatibility fallbacks. Validated from the GPT conversation fixture.',
-        },
-      ),
     ]);
 
     const TARGET_BY_ID = Object.freeze(
@@ -1275,6 +1286,10 @@
           uiStateRefs: ['topbar-bottom-disabled-thread-bottom'],
         }),
       }),
+      manualOnly('shortcutKeyToggleComposerExpansion', {
+        targetRefs: ['composer-expand-toggle'],
+        notes: 'Use an owned multiline draft and verify both native expansion states manually.',
+      }),
       defineShortcutAction({
         actionId: 'shortcutKeySearchWeb',
         targetRefs: ['composer-plus-button', 'composer-web-search-action'],
@@ -1580,18 +1595,6 @@
           setup: 'model-effort-shortcut',
           uiStateRefs: [],
         }),
-      }),
-      defineShortcutAction({
-        actionId: 'shortcutKeyNewGptConversation',
-        targetRefs: ['new-gpt-conversation-item'],
-        uiStateRefs: targetStateRefs('new-gpt-conversation-item'),
-        activationProbe: clickTargetProbe('new-gpt-conversation-item', {
-          setup: 'gpt-conversation',
-          uiStateRefs: targetStateRefs('new-gpt-conversation-item'),
-          url: 'https://chatgpt.com/g/g-vU0PtzgAJ-step-1-2-nbme-medical-school-question-analysis-v2/c/69eba3bf-6f18-83ea-aa31-9a995aca7bc0',
-          notes: 'Only valid from the GPT conversation fixture.',
-        }),
-        notes: 'Only valid from the GPT conversation fixture.',
       }),
     ]);
 

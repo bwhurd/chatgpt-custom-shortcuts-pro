@@ -65,6 +65,15 @@
   "label_focus_input": {
     "message": "चैट इनपुट पर फोकस"
   },
+  "label_auto_expand_composer": {
+    "message": "संदेश बॉक्स अपने-आप फैलाएँ"
+  },
+  "tt_auto_expand_composer": {
+    "message": "फ़ोकस होने पर संदेश बॉक्स को फैलाएँ, यदि उसे फैलाया जा सकता है। उसे समेटने के लिए बाहर क्लिक करें।"
+  },
+  "label_toggle_composer_expansion": {
+    "message": "संदेश बॉक्स फैलाएँ या समेटें"
+  },
   "label_toggle_sidebar": {
     "message": "साइडबार दिखाएँ/छिपाएँ"
   },
@@ -445,12 +454,6 @@
   },
   "btn_reset_defaults": {
     "message": "डिफ़ॉल्ट पर रीसेट"
-  },
-  "label_NewGptConversation": {
-    "message": "नई कस्टम GPT बातचीत"
-  },
-  "tt_NewGptConversation": {
-    "message": "नई बातचीत शुरू करें जो आपके मौजूदा कस्टम GPT पर रहे; मुख्य ChatGPT मॉडल पर न लौटे।"
   },
   "section_switch_models": {
     "message": "मॉडल बदलें"

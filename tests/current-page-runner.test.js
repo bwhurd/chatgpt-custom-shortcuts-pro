@@ -34,7 +34,7 @@ test(
   { skip: process.platform !== 'win32' && 'The authenticated runner is Windows-local.' },
   (t) => {
     const fixture = createFixture(t);
-    const actionId = 'shortcutKeyNewGptConversation';
+    const actionId = 'shortcutKeyDeepResearch';
     const selectedActionId = 'shortcutKeyTemporaryChat';
     const result = runRunner(
       fixture,
@@ -69,10 +69,7 @@ test(
 
 test('current-page runner rejects activation deferral without probe mode before browser capture', (t) => {
   const fixture = createFixture(t);
-  const result = runRunner(fixture, [
-    '--defer-shortcut-action-id',
-    'shortcutKeyNewGptConversation',
-  ]);
+  const result = runRunner(fixture, ['--defer-shortcut-action-id', 'shortcutKeyDeepResearch']);
   assert.equal(result.status, 2, `${result.stdout}\n${result.stderr}`);
   assertNoChildProcesses(fixture);
   assert.match(result.stdout, /requires --probe-shortcuts/);

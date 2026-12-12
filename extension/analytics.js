@@ -19,7 +19,7 @@
     shortcutKeyCopyLowest: 'c',
     selectThenCopy: 'x',
     shortcutKeyNewConversation: 'n',
-    shortcutKeyActivateInput: 'w',
+    shortcutKeyActivateInput: '',
     shortcutKeyToggleSidebar: 's',
     shortcutKeyEdit: 'e',
     shortcutKeySendEdit: 'd',
@@ -43,11 +43,10 @@
     shortcutKeyThinkingHeavy: '',
     shortcutKeyProStandard: '',
     shortcutKeyProExtended: '',
-    shortcutKeyNewGptConversation: '',
     selectThenCopyAllMessages: '[',
     shortcutKeyClickSendButton: 'Enter',
     shortcutKeyClickStopButton: 'Backspace',
-    shortcutKeyToggleChatWork: 'Digit5',
+    shortcutKeyToggleChatWork: 'KeyW',
   });
   const MODEL_PICKER_DEFAULT_KEY_CODES = Object.freeze([
     'F1',

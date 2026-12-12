@@ -92,6 +92,7 @@ export async function runOverlayCase(context, content, started) {
     const commonData = {
       shortcutKeyShowOverlay: 'Period',
       shortcutKeyActivateInput: 'KeyW',
+      shortcutKeyToggleComposerExpansion: 'KeyG',
       shortcutKeyPreviousThread: 'KeyJ',
       shortcutKeyNextThread: 'KeyK',
       shortcutKeyOverlayFixtureCustom: 'KeyZ',
@@ -159,6 +160,16 @@ export async function runOverlayCase(context, content, started) {
     assert.ok(await overlay.locator('.key-input').count(), 'Assigned bindings must render');
     const validKeyDisplay = await overlay.locator('#shortcutKeyActivateInput').inputValue();
     assert.equal(validKeyDisplay, 'w', 'A valid KeyW binding must render normally');
+    const expansionKey = overlay.locator('#shortcutKeyToggleComposerExpansion');
+    assert.equal(await expansionKey.inputValue(), 'g');
+    assert.match(
+      await expansionKey
+        .locator(
+          'xpath=ancestor::div[contains(@class, "shortcut-item")]/preceding-sibling::div[@role="heading"][1]',
+        )
+        .textContent(),
+      /Quick Clicks/,
+    );
     const renderedInputIds = await overlay
       .locator('.key-input')
       .evaluateAll((inputs) => inputs.map((input) => input.getAttribute('id')));

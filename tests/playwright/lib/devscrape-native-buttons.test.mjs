@@ -4,6 +4,10 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 import { chromium } from 'playwright';
+import {
+  captureLiveProbeSemanticSnapshot,
+  waitForLiveProbeTargetPresence,
+} from './devscrape-wide-core.mjs';
 
 test('Search setup proves rendered opener visibility independently of sidebar aria-expanded', async () => {
   const source = await readFile(new URL('./devscrape-wide-core.mjs', import.meta.url), 'utf8');
@@ -213,6 +217,41 @@ test('native send/stop helpers parse selectors and click only visible enabled co
       'composer-send',
       'composer-stop',
     ]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Stop live proof requires the rendered Stop control, not an ancestor containing a hidden one', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const target = {
+      targetId: 'stop-button',
+      matchGroups: [['data-testid="stop-button"']],
+    };
+    await page.setContent(`
+      <form>
+        <div contenteditable="true" role="textbox"></div>
+        <button type="submit" aria-label="Send prompt"><svg><path d="M9.33467 16.6663" /></svg></button>
+        <button type="button" data-testid="stop-button" hidden>Stop</button>
+      </form>
+    `);
+
+    const hiddenSnapshot = await captureLiveProbeSemanticSnapshot(page, target);
+    assert.equal(hiddenSnapshot.visibleTarget, false);
+    assert.deepEqual(hiddenSnapshot.targetControls, []);
+    await assert.rejects(waitForLiveProbeTargetPresence(page, target, 100));
+
+    await page.locator('button[data-testid="stop-button"]').evaluate((button) => {
+      button.hidden = false;
+    });
+    await waitForLiveProbeTargetPresence(page, target, 250);
+    const activeSnapshot = await captureLiveProbeSemanticSnapshot(page, target);
+    assert.equal(activeSnapshot.visibleTarget, true);
+    assert.equal(activeSnapshot.targetControls.length, 1);
+    assert.equal(activeSnapshot.targetControls[0].key, 'stop-button');
+    assert.equal(activeSnapshot.targetControls[0].disabled, false);
   } finally {
     await browser.close();
   }

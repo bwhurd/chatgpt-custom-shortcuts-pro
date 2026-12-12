@@ -500,6 +500,7 @@ async function scrapeWide({
         fixedContractIds: prepareCaptureOnly ? [] : fixedContractIds,
         phase,
         shortcuts: fixtureShortcutInventory?.shortcuts || [],
+        wideConversationCaptureRequired: true,
       })
     : false;
   await ensureInspectorCapturesRoot();
@@ -1022,8 +1023,23 @@ async function probeShortcutsOnly() {
         row.actionId === 'shortcutKeyDeepResearch'
           ? `; targetGroups=${row.studyTargetPresence?.matchedGroups ?? 'unavailable'}/${row.studyTargetPresence?.requiredGroups ?? 'unavailable'}; openPlusButtons=${row.studyTargetPresence?.openPlusButtonCount ?? 'unavailable'}; deepResearchRows=${row.studyTargetPresence?.deepResearchRowCount ?? 'unavailable'}; deepResearchIcons=${row.studyTargetPresence?.deepResearchIconCount ?? 'unavailable'}; visibleListItems=${row.studyTargetPresence?.visibleListNavigationButtonCount ?? 'unavailable'}`
           : '';
+      const activationObservation = [
+        'shortcutKeyNewConversation',
+        'shortcutKeyToggleCodeboxWrap',
+        'shortcutKeyClickStopButton',
+      ].includes(row.actionId)
+        ? `; observed=${String(row.semantic?.observed || 'unavailable').slice(0, 420)}`
+        : '';
+      const keydown = row.routingProof?.keydown;
+      const keydownObservation = keydown
+        ? `; keydown=${keydown.code || 'unknown'} ctrl=${keydown.ctrlKey === true} alt=${keydown.altKey === true} shift=${keydown.shiftKey === true} trusted=${keydown.isTrusted === true} prevented=${keydown.defaultPrevented === true}`
+        : '';
+      const dispatchDiagnostics = row.routingProof?.dispatchDiagnostics;
+      const dispatchDiagnosticSummary = dispatchDiagnostics
+        ? `; dispatchRuntime=${JSON.stringify(dispatchDiagnostics)}`
+        : '';
       console.log(
-        `${row.status.toUpperCase()}: ${row.actionId} - ${row.reason} [route=${row.routingProof?.status || 'not-observed'}; clickObserved=${row.routingProof?.clickObserved === true}; keydownPrevented=${row.routingProof?.keydownDefaultPrevented === true}; proof=${row.semantic?.proofMethod || 'none'}; stage=${row.failureStage || 'none'}${studyMetrics}${composerSearchCounts}]`,
+        `${row.status.toUpperCase()}: ${row.actionId} (${row.dispatchCode || row.defaultCode || 'none'}) - ${row.reason} [route=${row.routingProof?.status || 'not-observed'}; clickObserved=${row.routingProof?.clickObserved === true}; keydownObserved=${row.routingProof?.keydownObserved === true}; keydownPrevented=${row.routingProof?.keydownDefaultPrevented === true}; proof=${row.semantic?.proofMethod || 'none'}; stage=${row.failureStage || 'none'}${studyMetrics}${composerSearchCounts}${activationObservation}${keydownObservation}${dispatchDiagnosticSummary}]`,
       );
     }
     console.log(`CDP endpoint: ${cdpEndpoint}`);

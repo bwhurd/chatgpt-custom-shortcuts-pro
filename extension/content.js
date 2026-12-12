@@ -251,6 +251,7 @@ const VISIBILITY_DEFAULTS = (() => {
     doNotIncludeLabelsCheckbox: false,
     clickToCopyInlineCodeEnabled: false,
     hidePastedLibraryFilesEnabled: false,
+    autoExpandComposerEnabled: false,
     codeboxWrapEnabled: false,
   };
 })();
@@ -1158,7 +1159,10 @@ const VISIBILITY_DEFAULTS = (() => {
 function applyVisibilitySettings(data, { source = 'storage-change' } = {}) {
   for (const key in VISIBILITY_DEFAULTS) {
     if (Object.hasOwn(data, key)) {
-      window[key] = data[key] === undefined ? VISIBILITY_DEFAULTS[key] : Boolean(data[key]);
+      const value = data[key];
+      const useDefault =
+        value === undefined || (key === 'autoExpandComposerEnabled' && typeof value !== 'boolean');
+      window[key] = useDefault ? VISIBILITY_DEFAULTS[key] : Boolean(value);
       continue;
     }
 
@@ -1170,6 +1174,9 @@ function applyVisibilitySettings(data, { source = 'storage-change' } = {}) {
 
   if (source === 'storage-load' || Object.hasOwn(data, 'codeboxWrapEnabled')) {
     window.setCodeboxWrapEnabled?.(Boolean(window.codeboxWrapEnabled), { source });
+  }
+  if (source === 'storage-load' || Object.hasOwn(data, 'autoExpandComposerEnabled')) {
+    window.setComposerAutoExpandEnabled?.(window.autoExpandComposerEnabled);
   }
 }
 
@@ -1355,7 +1362,7 @@ function findUniqueVisibleComposerControl(selector) {
 function getVisibleStopButton() {
   const candidates = [];
   const observedComposerStopButton = findUniqueVisibleComposerControl(
-    'button[type="button"]:has(svg path[d^="M4.5 5.75C4.5 5.05964"])',
+    'button:has(svg path[d^="M4.5 5.75C4.5 5.05964"])',
   );
   if (observedComposerStopButton) candidates.push(observedComposerStopButton);
 
@@ -1846,229 +1853,10 @@ const clickElementLikeUser = (el, { leavePointer = true } = {}) => {
   }
 };
 
-// ==================================================
-// Custom GPT Menu Utilities
-// Detects and interacts with GPT-specific menu buttons and submenu items,
-// working for both header and bottom bar locations. Exposes helpers for
-// reliable automation of menu navigation in custom GPT interfaces.
-//
-// Example (bind elsewhere via your shortcut system):
-// const SUB_ITEM_BTN_PATH = 'M2.6687 11.333V8.66699C2.6687';
-// window.clickGptMenuThenSubItemSvg(SUB_ITEM_BTN_PATH, { prefer: 'header' /* or 'bottom' */ });
-// ==================================================
-(() => {
-  // Use same timings; prefer existing global if present
-  const DEFAULT_MENU_DELAYS =
-    (typeof window.DEFAULT_MENU_DELAYS === 'object' && window.DEFAULT_MENU_DELAYS) ||
-    Object.freeze({
-      MENU_READY_OPEN: 350,
-      MENU_READY_EXPANDED: 250,
-      ITEM_CLICK: 375,
-      RETRY_INTERVAL: 25,
-      MAX_RETRY_ATTEMPTS: 10,
-    });
-
-  const MENU_ITEM_ROLES =
-    ':is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"])';
-  const MENU_CONTENT_SELECTOR =
-    '[role="menu"][data-radix-menu-content][data-state="open"], [data-radix-menu-content][data-state="open"][role="menu"]';
-
-  const GPT_MENU_TRIGGER_PATH_PREFIXES = Object.freeze([
-    'M15.6981 9.04712',
-    'M4.69806 9.04712',
-    'M10.2003 9.04712',
-  ]);
-
-  // Menu-specific cue wrapper around the shared flashBorder visual.
-  function flashCustomGptMenuCue(el) {
-    const fn =
-      typeof window.flashBorder === 'function'
-        ? window.flashBorder
-        : typeof self !== 'undefined' && typeof self.flashBorder === 'function'
-          ? self.flashBorder
-          : typeof flashBorder === 'function'
-            ? flashBorder
-            : null;
-
-    if (window.gsap && typeof fn === 'function') fn(el);
-  }
-
-  // Visibility matches viewport bounds and clips anything under the composer
-  function isPartlyVisibleAboveComposer(el) {
-    if (!el) return false;
-    const r = el.getBoundingClientRect();
-    const vh = window.innerHeight || document.documentElement.clientHeight;
-    const vw = window.innerWidth || document.documentElement.clientWidth;
-    const inViewport = r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw;
-    return inViewport && isAboveComposer(r, el);
-  }
-
-  function openRadixMenuIfNeeded(triggerEl, delays = DEFAULT_MENU_DELAYS) {
-    const expanded = triggerEl.getAttribute('aria-expanded') === 'true';
-    if (!expanded) {
-      try {
-        triggerEl.focus?.();
-      } catch { }
-
-      // Radix triggers are frequently non-button elements; use a real pointer click.
-      clickElementLikeUser(triggerEl);
-      return delays.MENU_READY_OPEN;
-    }
-    return delays.MENU_READY_EXPANDED;
-  }
-
-  function findOpenMenuForTrigger(triggerEl) {
-    if (!triggerEl) return null;
-
-    const menus = Array.from(document.querySelectorAll(MENU_CONTENT_SELECTOR));
-    if (!menus.length) return null;
-
-    const triggerId = triggerEl.getAttribute('id') || '';
-    const controlledIds = (triggerEl.getAttribute('aria-controls') || '').split(/\s+/).filter(Boolean);
-    const hasAssociation = Boolean(triggerId || controlledIds.length);
-    if (!hasAssociation) return null;
-
-    return (
-      menus.find((menu) => {
-        const menuId = menu.getAttribute('id') || '';
-        const labelledByIds = (menu.getAttribute('aria-labelledby') || '').split(/\s+/);
-        return (
-          (menuId && controlledIds.includes(menuId)) ||
-          (triggerId && labelledByIds.includes(triggerId))
-        );
-      }) || null
-    );
-  }
-
-  const getMenuItemLabel = (el) =>
-    (el?.textContent || el?.innerText || el?.getAttribute?.('aria-label') || '').trim();
-
-  function clickMenuItemByPathPrefix(
-    triggerEl,
-    pathPrefix,
-    delays = DEFAULT_MENU_DELAYS,
-    attempt = 0,
-    fallbackText,
-  ) {
-    const menu = findOpenMenuForTrigger(triggerEl);
-    const selector = buildSvgSelectorForIconTokens(pathPrefix);
-    const item = menu
-      ? Array.from(menu.querySelectorAll(selector))
-        .map((p) => p.closest(MENU_ITEM_ROLES))
-        .filter(Boolean)
-        .filter(isPartlyVisibleAboveComposer)[0] || null
-      : null;
-
-    if (item) {
-      // Flash the menu item with same logic
-      flashCustomGptMenuCue(item);
-      setTimeout(() => item.click(), delays.ITEM_CLICK);
-      return true;
-    }
-
-    if (menu && fallbackText) {
-      const needle = String(fallbackText).trim().toLowerCase();
-      const fallback = Array.from(menu.querySelectorAll(MENU_ITEM_ROLES))
-        .filter(isPartlyVisibleAboveComposer)
-        .find((el) => getMenuItemLabel(el).toLowerCase() === needle);
-      if (fallback) {
-        flashCustomGptMenuCue(fallback);
-        setTimeout(() => fallback.click(), delays.ITEM_CLICK);
-        return true;
-      }
-    }
-
-    if (attempt < delays.MAX_RETRY_ATTEMPTS) {
-      setTimeout(
-        () => clickMenuItemByPathPrefix(triggerEl, pathPrefix, delays, attempt + 1, fallbackText),
-        delays.RETRY_INTERVAL,
-      );
-    }
-    return false;
-  }
-
-  function isGptActionsMenuTrigger(element) {
-    return (
-      element instanceof HTMLElement &&
-      element.matches('button[aria-haspopup="menu"]') &&
-      GPT_MENU_TRIGGER_PATH_PREFIXES.every((pathPrefix) =>
-        element.querySelector(`svg path[d^="${pathPrefix}"]`),
-      )
-    );
-  }
-
-  // Finds the GPT actions trigger by its observed three-path icon, independent of its label.
-  function findGptMenuTrigger() {
-    const scopes = [
-      document.querySelector('#page-header'),
-      document.querySelector('#bottomBarContainer'),
-      document,
-    ];
-
-    for (const scope of scopes) {
-      if (!scope) continue;
-
-      const candidates = Array.from(scope.querySelectorAll('button[aria-haspopup="menu"]')).filter(
-        (element) => isPartlyVisibleAboveComposer(element) && isGptActionsMenuTrigger(element),
-      );
-
-      if (!candidates.length) continue;
-      return candidates.length === 1 ? candidates[0] : null;
-    }
-    return null;
-  }
-
-  /**
-   * Clicks the GPT menu trigger (header or bottom bar), then clicks a submenu item by SVG path 'd' prefix.
-   * Uses the same flash/timing pattern as your clickLowestSvgThenSubItemSvg helper.
-   * @param {string|string[]} subItemPathPrefix - SVG path 'd' prefix or icon tokens (e.g., 'M2.6687 11.333V8.66699C2.6687' or ['oldPath','newIconId'])
-   * @param {object} [options] - Optional timing overrides: { delays: { ...DEFAULT_MENU_DELAYS } }
-   */
-  function clickGptHeaderThenSubItemSvg(subItemPathPrefix, options = {}) {
-    const delays = { ...DEFAULT_MENU_DELAYS, ...(options.delays || {}) };
-    const trigger = findGptMenuTrigger();
-    if (!trigger) return false;
-
-    // Flash the trigger exactly like your other helper
-    flashCustomGptMenuCue(trigger);
-
-    const waitMs = openRadixMenuIfNeeded(trigger, delays);
-    const fallbackText = typeof options.fallbackText === 'string' ? options.fallbackText : undefined;
-    const tryClickMenuItem = (attempt = 0) => {
-      if (!findOpenMenuForTrigger(trigger) && attempt < 1) {
-        const retryTrigger = findGptMenuTrigger() || trigger;
-        flashCustomGptMenuCue(retryTrigger);
-        clickElementLikeUser(retryTrigger);
-        setTimeout(() => tryClickMenuItem(attempt + 1), delays.MENU_READY_OPEN);
-        return;
-      }
-      clickMenuItemByPathPrefix(trigger, subItemPathPrefix, delays, 0, fallbackText);
-    };
-    setTimeout(() => {
-      tryClickMenuItem(0);
-    }, waitMs);
-
-    return true;
-  }
-
-  // Optional: helper to inspect current menu icon path prefixes
-  function debugListOpenMenuItemPathPrefixes(prefixLen = 40) {
-    const paths = Array.from(document.querySelectorAll(`${MENU_ITEM_ROLES} svg path[d]`));
-    const uniq = [...new Set(paths.map((p) => (p.getAttribute('d') || '').slice(0, prefixLen)))];
-    console.log('Menu item path prefixes:', uniq);
-    return uniq;
-  }
-
-  // Runtime bridge: GPT menu helpers consumed by shortcut handlers and GPT-specific IIFEs.
-  window.clickGptHeaderThenSubItemSvg = clickGptHeaderThenSubItemSvg;
-  window.findGptMenuTrigger = findGptMenuTrigger;
-  window.debugListOpenMenuItemPathPrefixes = debugListOpenMenuItemPathPrefixes;
-
-  // Runtime bridge: shared visual cue fallback for later feature IIFEs.
-  if (typeof window.flashBorder !== 'function' && typeof flashBorder === 'function') {
-    window.flashBorder = flashBorder;
-  }
-})();
+// Runtime bridge: shared visual cue fallback for later feature IIFEs.
+if (typeof window.flashBorder !== 'function' && typeof flashBorder === 'function') {
+  window.flashBorder = flashBorder;
+}
 
 // =============================
 // @note Main IIFE
@@ -4210,6 +3998,8 @@ const clickElementLikeUser = (el, { leavePointer = true } = {}) => {
     isToolMenuOpen: () => !!findComposerToolItemByIcon(COMPOSER_TOOL_MENU_CUE_TOKENS),
     waitFor, sleep, delays: DELAYS,
   });
+  window.setComposerAutoExpandEnabled = composerShortcutActions.setAutoExpandEnabled;
+  window.setComposerAutoExpandEnabled(window.autoExpandComposerEnabled);
   const shortcutTargetInspectors = {
     shortcutKeySearchConversationHistory: () => searchShortcutActions.inspect().diagnostic,
     shortcutKeyActivateInput: () => composerShortcutActions.inspect().diagnostic,
@@ -4278,10 +4068,11 @@ const clickElementLikeUser = (el, { leavePointer = true } = {}) => {
     shortcutKeyScrollToTop: 'KeyT',
     shortcutKeyNewConversation: 'KeyN',
     shortcutKeyNewConversationInNewTab: '',
-    shortcutKeyToggleChatWork: 'Digit5',
+    shortcutKeyToggleChatWork: 'KeyW',
     shortcutKeySearchConversationHistory: 'Comma',
     shortcutKeyToggleSidebar: 'KeyS',
-    shortcutKeyActivateInput: 'KeyW',
+    shortcutKeyActivateInput: '',
+    shortcutKeyToggleComposerExpansion: '',
     shortcutKeySearchWeb: 'KeyQ',
     shortcutKeyToggleCodeboxWrap: '',
     selectThenCopy: 'KeyX',
@@ -4306,7 +4097,6 @@ const clickElementLikeUser = (el, { leavePointer = true } = {}) => {
     shortcutKeyThinkingHeavy: '',
     shortcutKeyProStandard: '',
     shortcutKeyProExtended: '',
-    shortcutKeyNewGptConversation: '',
   };
   // Runtime bridge: overlay, analytics, and model-picker handlers read the effective shortcut map.
   window.CSP_SHORTCUT_DEFAULTS = {
@@ -7310,12 +7100,6 @@ const clickElementLikeUser = (el, { leavePointer = true } = {}) => {
         '#ellipsis-horizontal-light-16',
         'M3.33362 6.80811',
       ],
-      newGptConversationMenuItem: [
-        '#square-and-pencil-light-16',
-        '#compose',
-        'M2.6687 11.333V8.66699C2.6687',
-        '#3a5c87',
-      ],
       readAloudMenuItem: ['M9.75122 4.09203C9.75122', '#54f145'],
       regenerateMenuButton: [
         '#codex-icon-arrows-clockwise-rotate-lg-light-16',
@@ -7528,10 +7312,6 @@ const clickElementLikeUser = (el, { leavePointer = true } = {}) => {
       ].filter(isDirectActionVisible);
       if (controls.length !== 1) return;
       smartClick(controls[0]);
-    }
-
-    function runNewGptConversationShortcut() {
-      window.clickGptHeaderThenSubItemSvg(SHORTCUT_ICON_TOKENS.newGptConversationMenuItem);
     }
 
     const DictationShortcut = (() => {
@@ -7771,6 +7551,7 @@ const clickElementLikeUser = (el, { leavePointer = true } = {}) => {
       shortcutKeyActivateInput: function activateInput({ seamTraceToken } = {}) {
         triggerDirectComposerActivation({ traceToken: seamTraceToken });
       },
+      shortcutKeyToggleComposerExpansion: composerShortcutActions.toggleExpansion,
       shortcutKeySearchWeb: () => runIconToolbarShortcut('searchWeb'),
       selectThenCopy: runSelectThenCopyShortcut,
       shortcutKeyToggleModelSelector: () => {
@@ -7803,7 +7584,6 @@ const clickElementLikeUser = (el, { leavePointer = true } = {}) => {
           { immediate: true },
         );
       },
-      shortcutKeyNewGptConversation: runNewGptConversationShortcut,
       selectThenCopyAllMessages: runSelectThenCopyAllMessagesShortcut,
     }; // Close altShortcutActions registry
 
@@ -7889,6 +7669,12 @@ const clickElementLikeUser = (el, { leavePointer = true } = {}) => {
     const runAltShortcutAction = (storageKey, event, options = {}) => {
       const action = altShortcutActions[storageKey];
       if (typeof action !== 'function') return false;
+      if (storageKey === 'shortcutKeyToggleComposerExpansion') {
+        if (event.repeat || !action()) return false;
+        event.preventDefault();
+        recordShortcutUsage(storageKey);
+        return true;
+      }
       event.preventDefault();
       recordShortcutUsage(storageKey);
       const actionOptions = { previewOnly: false, event, ...options };
@@ -10664,7 +10450,7 @@ form.w-full[data-type="unified-composer"] {
     ModelPickerSelectors.PILL_RESET_MENU_ITEM_SELECTOR ||
     '[role="menuitem"][class*="_ResetToDefault"]';
   const INTEGRATED_SPEED_TOGGLE_SELECTOR =
-    '[role="menuitemcheckbox"][data-fast-mode-enabled], [role="menuitemcheckbox"][data-max-power-selection]';
+    '[role="menuitemcheckbox"]:is([data-fast-mode-enabled], [data-max-power-selection], :has([data-fast-mode-enabled]))';
   // Radix portals keep submenus outside their parent menu, so descendant role matching
   // remains menu-scoped while supporting the pill's deeper internal wrapper hierarchy.
   const MODEL_MENU_ITEM_SELECTOR =
@@ -11599,10 +11385,11 @@ form.w-full[data-type="unified-composer"] {
       const ModelPickerHints = (() => {
         const STYLE_ID = '__altHintStyle';
         const HINT_CLASS = 'alt-hint';
-        const INTEGRATED_HINT_GUARD_MARKER = 'csp-integrated-hint-guard-v2';
+        const INTEGRATED_HINT_GUARD_MARKER = 'csp-integrated-hint-guard-v3';
         let scheduleToken = 0;
         let nextOpenSurfaceId = 1;
         let observedOpenSurfaceSignature = '';
+        let repairingWorkSpeedCatalog = false;
         const openSurfaceIds = new WeakMap();
 
         function ensureStyle() {
@@ -11619,6 +11406,10 @@ form.w-full[data-type="unified-composer"] {
                 }
                 /* Keep compact utility hints outside the icon's flex row so the
                    native SVG remains visible and the label sits just below it. */
+                ${INTEGRATED_SPEED_TOGGLE_SELECTOR}:has(> .csp-utility-icon-hint) {
+                    position: relative;
+                }
+                ${INTEGRATED_SPEED_TOGGLE_SELECTOR} > .csp-utility-icon-hint,
                 .csp-alt-hint-utility > .csp-utility-icon-hint {
                     position: absolute;
                     top: calc(100% - 5px);
@@ -11691,21 +11482,22 @@ form.w-full[data-type="unified-composer"] {
         }
 
         function addLabel(el, labelText) {
-          if (!labelText || labelText === '—') return;
-          const utilityHintTarget =
-            el instanceof Element &&
-            (el.matches(INTEGRATED_SPEED_TOGGLE_SELECTOR) ||
-              el.matches(PILL_RESET_MENU_ITEM_SELECTOR));
+          if (!(el instanceof Element) || !labelText || labelText === '—') return;
+          const speedTarget = el.matches(INTEGRATED_SPEED_TOGGLE_SELECTOR);
+          const utilityHintTarget = speedTarget || el.matches(PILL_RESET_MENU_ITEM_SELECTOR);
           const compactIconUtilityTarget =
-            el instanceof Element &&
-            (el.matches(INTEGRATED_SPEED_TOGGLE_SELECTOR) ||
-              el.matches('[role="menuitem"][class*="ResetToDefault-"]'));
-          if (utilityHintTarget) el.classList.add('csp-alt-hint-utility');
-          if (!el) return;
+            speedTarget || el.matches('[role="menuitem"][class*="ResetToDefault-"]');
+          if (speedTarget) el.classList.remove('csp-alt-hint-utility');
+          else if (utilityHintTarget) el.classList.add('csp-alt-hint-utility');
+          const hintText = `${MOD_KEY_TEXT}+${labelText}`;
           if (utilityHintTarget) {
-            // ChatGPT renders its own Alt+F3 hint on Reset. Replace any native
-            // or stale extension hint so only the configured utility shortcut
-            // remains visible.
+            const appliedHint = el.querySelector(`.${HINT_CLASS}[data-csp-alt-hint="true"]`);
+            if (
+              appliedHint?.textContent === hintText &&
+              (!compactIconUtilityTarget ||
+                (appliedHint.parentElement === el && appliedHint.classList.contains('csp-utility-icon-hint')))
+            ) return;
+            // Replace earlier hints on the utility row with its configured key.
             el.querySelectorAll(`.${HINT_CLASS}`).forEach((hint) => {
               hint.remove();
             });
@@ -11725,7 +11517,7 @@ form.w-full[data-type="unified-composer"] {
           const span = document.createElement('span');
           span.className = HINT_CLASS;
           span.setAttribute('data-csp-alt-hint', 'true');
-          span.textContent = `${MOD_KEY_TEXT}+${labelText}`;
+          span.textContent = hintText;
           if (compactIconUtilityTarget) {
             span.classList.add('csp-utility-icon-hint');
             el.appendChild(span);
@@ -12046,6 +11838,45 @@ form.w-full[data-type="unified-composer"] {
           return applied;
         }
 
+        async function repairWorkSpeedCatalog(slot) {
+          const isStaleWorkCatalog = (catalog) =>
+            catalog?.surfaceMode === 'work' &&
+            catalog.selectorShape === 'integrated-model-selection' &&
+            catalog.integratedSpeedMenu === false;
+          if (
+            repairingWorkSpeedCatalog || SCRAPE_HIDE_UI_ACTIVE ||
+            ACTIVE_MODEL_PICKER_PROFILE !== MODEL_PICKER_PROFILE_LATEST ||
+            !isStaleWorkCatalog(window.__modelCatalog)
+          ) return;
+
+          repairingWorkSpeedCatalog = true;
+          try {
+            const codesKey = MODEL_PICKER_KEY_CODES_STORAGE_BY_PROFILE[MODEL_PICKER_PROFILE_LATEST];
+            const stored = await chrome.storage.sync.get(['modelCatalogLatest', 'modelCatalog', codesKey]);
+            const catalog = stored.modelCatalogLatest;
+            if (!isStaleWorkCatalog(catalog)) return;
+            const update = { modelCatalogLatest: { ...catalog, integratedSpeedMenu: true } };
+            if (isStaleWorkCatalog(stored.modelCatalog)) {
+              update.modelCatalog = { ...stored.modelCatalog, integratedSpeedMenu: true };
+            }
+            const codes = normalizeProfileModelPickerCodes(stored[codesKey], MODEL_PICKER_PROFILE_LATEST);
+            const defaultCode = getDefaultModelPickerCodes(MODEL_PICKER_PROFILE_LATEST)[slot];
+            const bindings = window.CSPShortcutBindings;
+            const modelCodeInUse = codes.some((code) => bindings.equals(code, defaultCode));
+            const globalCodeInUse = !USE_CTRL && Object.values(window.CSP_SHORTCUTS_EFFECTIVE || {})
+              .some((code) => bindings.equals(code, defaultCode));
+            if (!codes[slot] && defaultCode && !modelCodeInUse && !globalCodeInUse) {
+              codes[slot] = defaultCode;
+              update[codesKey] = codes;
+            }
+            await chrome.storage.sync.set(update);
+          } catch {
+            // The same live control can repair the catalog on the next picker open.
+          } finally {
+            repairingWorkSpeedCatalog = false;
+          }
+        }
+
         function applyIntegratedUtilityHints() {
           const mainMenu = getVisibleModelMenuState().main;
           if (!isIntegratedComposerMenu(mainMenu)) return false;
@@ -12076,15 +11907,23 @@ form.w-full[data-type="unified-composer"] {
           };
           let applied = false;
           const utilities = [
-            [getIntegratedSpeedToggle(mainMenu), 'toggle-speed', 'Digit6'],
+            [getIntegratedSpeedToggle(mainMenu), 'toggle-speed'],
             [getIntegratedResetMenuItem(mainMenu), 'reset-default', 'Digit7'],
           ];
           utilities.forEach(([item, actionId, preferredCode]) => {
             if (!(item instanceof Element)) return;
-            const slot = ensureUtilityCode(actionId, preferredCode);
-            if (slot < 0) return;
+            const slot = preferredCode
+              ? ensureUtilityCode(actionId, preferredCode)
+              : Number(getModelActionById(actionId)?.slot);
+            if (!Number.isInteger(slot) || slot < 0 || slot >= KEY_CODES.length) return;
+            if (actionId === 'toggle-speed' && !isUnavailableModelMenuItem(item)) {
+              void repairWorkSpeedCatalog(slot);
+            }
             const label = displayFromCode(KEY_CODES[slot]);
-            if (!label || label === '—') return;
+            if (!label || label === '—') {
+              removeExtensionLabels(item);
+              return;
+            }
             addLabel(item, label);
             applied = true;
           });
@@ -12144,7 +11983,7 @@ form.w-full[data-type="unified-composer"] {
           const primaryPairs = getPrimaryMenuActionPairs(currentState).filter(
             ({ item }) =>
               !(item?.el instanceof Element &&
-                (item.el.closest('[data-model-selection-view="true"]') ||
+                (item.el.closest('[data-model-selection-view="true"], [data-model-picker-view]') ||
                   directComposerModelRows.has(item.el))),
           );
           const selectHintsApplied = applyOpenSelectListboxHints();
@@ -13039,7 +12878,9 @@ form.w-full[data-type="unified-composer"] {
           : null;
       const getIntegratedSpeedToggle = (mainMenu) =>
         mainMenu instanceof Element
-          ? mainMenu.querySelector(INTEGRATED_SPEED_TOGGLE_SELECTOR)
+          ? Array.from(mainMenu.querySelectorAll(INTEGRATED_SPEED_TOGGLE_SELECTOR)).find(
+              (item) => !item.closest('[inert], [data-active="false"]'),
+            ) || null
           : null;
       const isIntegratedFastModeEnabled = (toggle) =>
         (toggle.getAttribute('aria-checked') ?? toggle.getAttribute('data-fast-mode-enabled')) === 'true';
@@ -14882,13 +14723,28 @@ form.w-full[data-type="unified-composer"] {
         }
         return currentState || null;
       };
-      const runIntegratedSpeedToggleAction = async ({ hideUi = false } = {}) => {
+      const runIntegratedSpeedToggleAction = async (openedState, { hideUi = false } = {}) => {
         return withTemporarilyHiddenModelUi(hideUi, async () => {
-          const openedState = await getOrOpenModelPickerState();
-          const state = await ensureIntegratedSimplePicker(openedState);
+          const view = openedState.main.querySelector('[data-model-picker-view="advanced"]');
+          let state = openedState;
+          if (view?.querySelector(INTEGRATED_SPEED_TOGGLE_SELECTOR)) {
+            // Advanced keeps the speed row inert. Reselect the current model
+            // to return to Simple without switching to another model.
+            const checked = ModelPickerSelectors.getActiveModelPickerRows?.(view)
+              .filter((row) => row.getAttribute('aria-checked') === 'true');
+            if (checked?.length !== 1 || isUnavailableModelMenuItem(checked[0]) || !smartClickSafe(checked[0])) {
+              return false;
+            }
+            state = await waitForAsync(() => {
+              const next = getVisibleModelMenuState();
+              return next.main?.querySelector('[data-model-picker-view="simple"]') ? next : null;
+            }, { timeout: 700, interval: 25 });
+          } else {
+            state = await ensureIntegratedSimplePicker(openedState);
+          }
           if (!state || !isIntegratedComposerMenu(state.main)) return false;
           const toggle = getIntegratedSpeedToggle(state.main);
-          if (!(toggle instanceof Element)) return false;
+          if (!(toggle instanceof Element) || isUnavailableModelMenuItem(toggle)) return false;
           const before = isIntegratedFastModeEnabled(toggle);
           if (!hideUi && window.gsap) flashMenuItem(toggle);
           if (!hideUi) await sleepAsync(DELAY_ACTIVATE_TARGET_MS);
@@ -15048,7 +14904,7 @@ form.w-full[data-type="unified-composer"] {
         const currentState = await getOrOpenModelPickerState();
         if (!currentState || !(currentState.main instanceof Element)) return false;
         if (isIntegratedComposerMenu(currentState.main)) {
-          return runIntegratedSpeedToggleAction({ hideUi });
+          return runIntegratedSpeedToggleAction(currentState, { hideUi });
         }
         return withTemporarilyHiddenModelUi(hideUi, async () => {
           const mainMenu = await ensurePillAdvancedOptionsExpanded(getOpenPillMainMenu());
@@ -17221,6 +17077,7 @@ ${groupMarkup.join('')}
             'shortcutKeyNewConversation',
             'shortcutKeyNewConversationInNewTab',
             'shortcutKeyActivateInput',
+            'shortcutKeyToggleComposerExpansion',
             'shortcutKeyToggleSidebar',
             'shortcutKeySearchConversationHistory',
           ],
@@ -17323,6 +17180,7 @@ ${groupMarkup.join('')}
       'shortcutKeyPreviousThread',
       'shortcutKeyNextThread',
       'shortcutKeyRegenerateAskToChangeResponse',
+      'shortcutKeyNewGptConversation',
     ]);
 
     const catchAllKeys = Object.keys(cfg)

@@ -1075,7 +1075,14 @@ test('keeps the complete target-inventory requirement for a target-only receipt'
       ),
       'an active shortcut target with missing capture evidence blocks export',
     );
-    assert.equal(evidence.currentPageValidation.targetSummary.partial, missingTargets.length);
+    assert.ok(
+      missingTargets.some(
+        (target) =>
+          target.targetId === 'composer-expand-toggle' && target.status === 'no-scrape-coverage',
+      ),
+    );
+    assert.equal(evidence.currentPageValidation.targetSummary.partial, missingTargets.length - 1);
+    assert.equal(evidence.currentPageValidation.targetSummary.outOfScope, 1);
     assert.equal(
       evidence.currentPageValidation.targetSummary.passed,
       inventoryTargetIds.length - missingTargets.length,

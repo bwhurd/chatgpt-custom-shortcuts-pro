@@ -276,14 +276,6 @@ const DUMP_REGISTRY = Object.freeze([
     capture: { type: 'probe-target', targetRef: 'temporary-chat-button' },
   },
   {
-    filename: '3g_Probe_NewGptConversation.txt',
-    stateId: 'probe-new-gpt-conversation',
-    label: 'Probe-only new GPT conversation control',
-    probeOnly: true,
-    steps: [{ type: 'open-gpt-menu', label: 'open GPT conversation menu' }],
-    capture: { type: 'probe-target', targetRef: 'new-gpt-conversation-item' },
-  },
-  {
     filename: '3h_Probe_BlankChatWorkSurfaceToggle.txt',
     stateId: 'probe-blank-chat-work-surface-toggle',
     label: 'Probe-only blank-chat Work surface radio',
@@ -472,22 +464,6 @@ function getOpenMenuWrappers(documentObj) {
   return Array.from(documentObj.querySelectorAll(OPEN_MENU_SELECTOR))
     .map((menu) => menu.closest('[data-radix-popper-content-wrapper]') || menu)
     .filter((element) => element instanceof Element && element.isConnected);
-}
-
-function getOpenMenuWrapperForTrigger(documentObj, trigger) {
-  if (!trigger) return null;
-  const triggerId = trigger.getAttribute('id') || '';
-  const controlledIds = (trigger.getAttribute('aria-controls') || '').split(/\s+/).filter(Boolean);
-  if (!triggerId && !controlledIds.length) return null;
-
-  const menu = Array.from(documentObj.querySelectorAll(OPEN_MENU_SELECTOR)).find((candidate) => {
-    const menuId = candidate.getAttribute('id') || '';
-    const labelledByIds = (candidate.getAttribute('aria-labelledby') || '').split(/\s+/);
-    return (
-      (menuId && controlledIds.includes(menuId)) || (triggerId && labelledByIds.includes(triggerId))
-    );
-  });
-  return menu?.closest('[data-radix-popper-content-wrapper]') || menu || null;
 }
 
 async function closeOpenMenus(documentObj, windowObj) {
@@ -938,25 +914,6 @@ async function openSearchChatsDialog(documentObj, windowObj, runtime) {
   return dialog;
 }
 
-async function openGptMenu(documentObj, windowObj, runtime) {
-  await closeOpenMenus(documentObj, windowObj);
-  const findGptMenuTrigger = windowObj.findGptMenuTrigger;
-  const trigger = typeof findGptMenuTrigger === 'function' ? findGptMenuTrigger() : null;
-  if (!(trigger instanceof Element) || !isVisible(trigger)) {
-    throw new Error('Could not find a visible GPT menu trigger from the extension runtime helper');
-  }
-  smartClick(trigger, windowObj);
-  const menu = await waitForCondition(() => getOpenMenuWrapperForTrigger(documentObj, trigger), {
-    timeout: 2500,
-    interval: 50,
-  });
-  if (!(menu instanceof Element)) {
-    throw new Error('GPT conversation menu did not open');
-  }
-  runtime.latestMenu = menu;
-  return menu;
-}
-
 async function executeStep(documentObj, windowObj, runtime, step) {
   if (step.type === 'set-sidebar-state') {
     await ensureSidebarState(documentObj, windowObj, step.state);
@@ -984,10 +941,6 @@ async function executeStep(documentObj, windowObj, runtime, step) {
   }
   if (step.type === 'open-search-chats-dialog') {
     await openSearchChatsDialog(documentObj, windowObj, runtime);
-    return;
-  }
-  if (step.type === 'open-gpt-menu') {
-    await openGptMenu(documentObj, windowObj, runtime);
     return;
   }
   if (step.type === 'open-shortcut-overlay') {

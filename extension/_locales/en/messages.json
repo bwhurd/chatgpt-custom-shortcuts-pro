@@ -65,6 +65,15 @@
   "label_focus_input": {
     "message": "Focus Chat Input"
   },
+  "label_auto_expand_composer": {
+    "message": "Auto-expand Composer"
+  },
+  "tt_auto_expand_composer": {
+    "message": "Expand the composer when the editor is focused and expansion is available. Click outside to collapse it."
+  },
+  "label_toggle_composer_expansion": {
+    "message": "Toggle Composer Expansion"
+  },
   "label_toggle_sidebar": {
     "message": "Toggle Sidebar"
   },
@@ -445,12 +454,6 @@
   },
   "btn_reset_defaults": {
     "message": "Reset defaults"
-  },
-  "label_NewGptConversation": {
-    "message": "New Custom GPT Conversation"
-  },
-  "tt_NewGptConversation": {
-    "message": "Start a new conversation that stays with your current custom GPT, instead of switching back to the main ChatGPT model."
   },
   "section_switch_models": {
     "message": "Effort"

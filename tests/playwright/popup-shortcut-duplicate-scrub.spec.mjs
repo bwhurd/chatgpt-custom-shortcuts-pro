@@ -160,6 +160,7 @@ async function readShortcutStorage(serviceWorker) {
   return serviceWorker.evaluate(async () =>
     chrome.storage.sync.get([
       'shortcutKeyToggleChatWork',
+      'shortcutKeyActivateInput',
       'shortcutKeyClickNativeScrollToBottom',
       'modelPickerKeyCodesLatest',
       'modelPickerKeyCodesLegacy',
@@ -287,7 +288,9 @@ test('international bindings survive capture, reopen and actual settings export/
     const assignments = [
       ['shortcutKeySearchConversationHistory', 'IntlBackslash', '<'],
       ['shortcutKeyActivateInput', 'IntlYen', '¥'],
+      ['shortcutKeyToggleComposerExpansion', 'IntlRo', 'ろ'],
     ];
+    await expect(page.locator('#shortcutKeyToggleComposerExpansion')).toHaveValue('');
     for (const [id, code, key] of assignments) {
       // Synthetic international codes cover capture handling, not physical OS key dispatch.
       await page.locator(`#${id}`).dispatchEvent('keydown', { code, key, altKey: true });
@@ -600,11 +603,12 @@ test('clear-all and reset-all use one normalized persistence path', async () => 
       .poll(async () => {
         const current = await readShortcutStorage(serviceWorker);
         return (
-          current.shortcutKeyToggleChatWork === 'Digit5' && current.modelPickerKeyCodesLatest[13]
+          current.shortcutKeyToggleChatWork === 'KeyW' && current.modelPickerKeyCodesLatest[13]
         );
       })
       .toBeTruthy();
     stored = await readShortcutStorage(serviceWorker);
+    expect(stored.shortcutKeyActivateInput).toBe('\u00A0');
     const expectedDefaults = await page.evaluate(() => {
       const modelLabels = window.ModelLabels;
       const shortcutKeys = Array.from(document.querySelectorAll('input.key-input'))

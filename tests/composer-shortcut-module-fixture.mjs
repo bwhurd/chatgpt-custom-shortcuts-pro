@@ -238,8 +238,57 @@ try {
     await page.evaluate(() => window.pilot.inspect('composer-study-action').diagnostic.status),
     'needs-state',
   );
+
+  await page.setContent(`
+    <button type="button" data-composer-expand-toggle aria-pressed="false">Outside decoy</button>
+    <form data-chatgpt-composer>
+      <div data-composer-body data-composer-expandable>
+        <div data-composer-markdown contenteditable="true" role="textbox">Draft</div>
+        <fieldset disabled>
+          <button type="button" data-composer-expand-toggle aria-pressed="false">Unavailable</button>
+        </fieldset>
+        <button type="button" hidden data-composer-expand-toggle aria-pressed="false">Hidden</button>
+      </div>
+    </form>
+  `);
+  const expansionChecks = await page.evaluate(() => {
+    const { resolveExpansion, toggleExpansion } = window.pilot;
+    const form = document.querySelector('form[data-chatgpt-composer]');
+    const body = form.querySelector('[data-composer-body]');
+    const checks = { unavailable: toggleExpansion() };
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('data-composer-expand-toggle', '');
+    button.setAttribute('aria-pressed', 'false');
+    body.append(button);
+    checks.unique = resolveExpansion()?.button === button;
+    const duplicate = body.appendChild(button.cloneNode());
+    checks.ambiguous = toggleExpansion();
+    duplicate.remove();
+    body.setAttribute('data-composer-expanded', '');
+    checks.inconsistentState = toggleExpansion();
+    body.removeAttribute('data-composer-expanded');
+    button.removeAttribute('aria-pressed');
+    checks.missingState = toggleExpansion();
+    button.setAttribute('aria-pressed', 'false');
+    const secondForm = document.body.appendChild(form.cloneNode(true));
+    checks.multipleComposers = toggleExpansion();
+    form.querySelector('[contenteditable]').focus();
+    checks.activeOwner = resolveExpansion()?.button === button;
+    secondForm.remove();
+    return checks;
+  });
+  assert.deepEqual(expansionChecks, {
+    unavailable: false,
+    unique: true,
+    ambiguous: false,
+    inconsistentState: false,
+    missingState: false,
+    multipleComposers: false,
+    activeOwner: true,
+  });
   console.log(
-    'Composer module passed: passive import, active-form focus/caret, ambiguity, read-only inspection, Study add/remove, one execution, timeout restoration and concurrent draft preservation.',
+    'Composer module passed: passive import, active-form focus/caret, expansion ownership and state guards, read-only inspection, Study add/remove, timeout restoration and concurrent draft preservation.',
   );
 } finally {
   await browser.close();

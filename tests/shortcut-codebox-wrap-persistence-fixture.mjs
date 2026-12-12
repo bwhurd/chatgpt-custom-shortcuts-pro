@@ -216,6 +216,19 @@ const runSwitchFixture = async ({
   const checkpoint = { currentCase: {} };
   const page = {
     url: () => currentUrl,
+    evaluate: async () => ({
+      available: true,
+      sourceUrlChanged: currentUrl === rootUrl,
+      isChatGptRootPage: currentUrl === rootUrl,
+      hasVisibleComposer: currentUrl === rootUrl,
+      renderedUserMessageCount: 0,
+      renderedAssistantMessageCount: 0,
+      composerHasText: false,
+      composerTextLength: 0,
+      composerTextContentLength: 0,
+      composerInlineSelectionPillCount: 0,
+      satisfied: currentUrl === rootUrl,
+    }),
     locator: (selector) => {
       assert.equal(selector, 'button[data-initial-home-action="new-chat"]');
       return {
@@ -235,7 +248,7 @@ const runSwitchFixture = async ({
     },
     waitForFunction: async (_predicate, _argument, options) => {
       assert.equal(currentUrl, rootUrl);
-      assert.equal(options.timeout, 15000);
+      assert.equal(options.timeout, 30000);
     },
     goto: async (url) => {
       navigations.push(url);
