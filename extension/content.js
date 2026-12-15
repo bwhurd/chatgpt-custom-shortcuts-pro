@@ -7304,6 +7304,8 @@ if (typeof window.flashBorder !== 'function' && typeof flashBorder === 'function
       const selectors = [
         'button:has(svg use[href$="#codex-icon-incognito-light-16"])',
         'button:has(svg use[href$="#codex-icon-incognito-light-20"])',
+        'button:has(svg use[href$="#codex-icon-incognito-fill-light-16"])',
+        'button:has(svg use[href$="#codex-icon-incognito-fill-light-20"])',
         'button:has(svg use[href$="#chat-bubble-dashed-light-20"])',
         'button:has(svg use[href$="#chat-bubble-checkmark-dashed-light-20"])',
       ];
@@ -8390,42 +8392,29 @@ div[data-markdown-copy="exclude"].text-codex-description {
 })();
 
 // ==================================================
-// @note TopBarToBottom Feature (single-flight / stable-anchor rewrite)
+// @note TopBarToBottom Feature
 // ==================================================
 (() => {
   const READY_CLASS = 'csp-bottom-bar-ready';
-  const STYLE_ID = 'csp-bottom-bar-style';
-  const modelPickerSelectors = window.CSPModelPickerSelectors || {};
-
+  const APP_SHELL_FORM = 'form[data-chatgpt-composer], form[data-thread-find-composer="true"]';
   const SELECTORS = {
-    PAGE_HEADER: '#page-header, [data-app-shell-main-titlebar="true"]',
-    CONVERSATION_HEADER_ACTIONS:
-      '#conversation-header-actions, ' +
-      '[data-app-shell-main-titlebar="true"] > [data-app-shell-header-obstacle="true"]',
-    CONVERSATION_HEADER_RELOCATION_CONTROLS:
-      'button[data-testid="share-chat-button"], ' +
-      'button[data-testid="conversation-options-button"]',
+    PAGE_HEADER: '[data-app-shell-titlebar="true"], [data-app-shell-main-titlebar="true"], #page-header',
     THREAD_BOTTOM_CONTAINER: '#thread-bottom-container, [data-thread-scroll-footer]',
     THREAD_BOTTOM: '#thread-bottom, [data-pip-obstacle="thread-footer"]',
-    COMPOSER_FORM: "form[data-type='unified-composer'], form[data-chatgpt-composer]",
+    COMPOSER_FORM: `form[data-type="unified-composer"], ${APP_SHELL_FORM}`,
     COMPOSER_SURFACE: '[data-composer-surface="true"], [data-composer-body]',
-    MODEL_SWITCHER_BUTTON:
-      modelPickerSelectors.MODEL_MENU_BUTTON_SELECTOR ||
-      'button[data-testid="model-switcher-dropdown-button"], ' +
-        'button[data-testid="Model-switCher-dropdown-button"], ' +
-        '[data-composer-surface="true"] button.__composer-pill[aria-haspopup="menu"][id^="radix-"]',
     PROFILE_BUTTON: 'button[data-testid="profile-button"]',
     LOGIN_BUTTON: 'button[data-testid="login-button"]',
   };
 
-  const RELEVANT_MUTATION_SELECTORS = [
+  const RELEVANT_MUTATION_SELECTOR = [
     SELECTORS.PAGE_HEADER,
-    SELECTORS.CONVERSATION_HEADER_ACTIONS,
     SELECTORS.THREAD_BOTTOM_CONTAINER,
     SELECTORS.THREAD_BOTTOM,
     SELECTORS.COMPOSER_FORM,
-    SELECTORS.MODEL_SWITCHER_BUTTON,
-  ];
+    SELECTORS.COMPOSER_SURFACE,
+    SELECTORS.LOGIN_BUTTON,
+  ].join(', ');
 
   const EXCLUDED_ROUTE_RULES = [
     { hostname: 'chatgpt.com', pathPrefix: '/gpts' },
@@ -8439,83 +8428,13 @@ div[data-markdown-copy="exclude"].text-codex-description {
     sidebar: 'static-sidebar-btn',
     newChat: 'static-newchat-btn',
   };
-  const STATIC_BUTTON_KEEP_IDS = new Set(Object.values(STATIC_BUTTON_IDS));
-  const STATIC_BUTTON_CLASS =
-    'text-token-text-secondary focus-visible:bg-token-surface-hover ' +
-    'enabled:hover:bg-token-surface-hover disabled:text-token-text-quaternary ' +
-    'h-10 rounded-lg px-2 focus-visible:outline-0';
+  const STATIC_BUTTON_CLASS = 'text-token-text-secondary disabled:text-token-text-quaternary';
   const STATIC_BUTTON_STYLE = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     height: '36px',
     padding: '8px',
-  };
-
-  const ROOT_STYLE = {
-    display: 'block',
-    position: '',
-    left: '',
-    top: '',
-    bottom: '',
-    width: '100%',
-    padding: '0',
-    margin: '0',
-    minHeight: 'unset',
-    lineHeight: '1',
-    fontSize: '12px',
-    boxSizing: 'border-box',
-    opacity: '1',
-    transition: 'opacity 0.18s ease',
-    zIndex: '',
-    pointerEvents: '',
-  };
-
-  const SHELL_SLOT_STYLES = {
-    lane: {
-      width: '100%',
-      boxSizing: 'border-box',
-      paddingLeft: '0px',
-      paddingRight: '0px',
-    },
-    row: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '8px',
-      width: '100%',
-      maxWidth: '100%',
-      margin: '0',
-      padding: '0 12px',
-      minHeight: '36px',
-      lineHeight: '1',
-      fontSize: '12px',
-      boxSizing: 'border-box',
-      opacity: '1',
-      transition: 'opacity 0.18s ease',
-    },
-    left: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '2px',
-      minWidth: '0',
-      flex: '0 1 auto',
-    },
-    center: {
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: '6px',
-      minWidth: '0',
-      flex: '1 1 auto',
-    },
-    right: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: '2px',
-      minWidth: '0',
-      marginLeft: 'auto',
-      flex: '0 1 auto',
-    },
   };
 
   function setReadyState(ready) {
@@ -8526,8 +8445,6 @@ div[data-markdown-copy="exclude"].text-codex-description {
 
   function clearReadyState() {
     setReadyState(false);
-    document.documentElement?.style.removeProperty('--csp-bottom-native-actions-top');
-    document.documentElement?.style.removeProperty('--csp-bottom-native-actions-right');
   }
 
   function hasLoginButtonPresent() {
@@ -8559,267 +8476,28 @@ div[data-markdown-copy="exclude"].text-codex-description {
     };
   }
 
-  function getBottomBarCss() {
-    return `
-      #bottomBarContainer {
-        padding-top: 0 !important;
-        padding-bottom: 0 !important;
-        margin-top: 2px !important;
-        margin-bottom: -20px !important;
-        overflow-anchor: none !important;
-        min-height: 36px !important;
-        box-sizing: border-box !important;
-        background: transparent !important;
-      }
-
-      #bottomBarContainer[data-layout="native-utility-row"] {
-        display: flex !important;
-        width: auto !important;
-        min-height: 36px !important;
-        margin: 0 !important;
-        flex: 0 0 auto !important;
-      }
-
-      #bottomBarContainer[data-layout="native-utility-row"] #bottomBarLane,
-      #bottomBarContainer[data-layout="native-utility-row"] #bottomBarRow {
-        width: auto !important;
-        min-height: 36px !important;
-      }
-
-      #bottomBarContainer[data-layout="native-utility-row"] #bottomBarRow {
-        gap: 0 !important;
-        padding: 0 !important;
-      }
-
-      #bottomBarRow {
-        anchor-name: --csp-bottom-bar-row;
-      }
-
-      #bottomBarContainer[data-pending="true"] {
-        visibility: hidden !important;
-      }
-
-      #bottomBarContainer button:hover {
-        filter: brightness(1.1) !important;
-      }
-
-      div[data-id="hide-this-warning"] {
-        visibility: hidden !important;
-        opacity: 0 !important;
-        pointer-events: none !important;
-      }
-
-      #bottomBarContainer button[data-testid="open-sidebar-button"] {
-        opacity: 0 !important;
-        pointer-events: none !important;
-        position: absolute !important;
-        width: 1px !important;
-        height: 1px !important;
-        overflow: hidden !important;
-      }
-
-      #bottomBarContainer #conversation-header-actions a[href="/"][data-discover="true"] {
-        opacity: 0 !important;
-        pointer-events: none !important;
-        position: absolute !important;
-        width: 1px !important;
-        height: 1px !important;
-        overflow: hidden !important;
-      }
-
-      div#bottomBarLeft {
-        scale: 0.9;
-      }
-
-      div#bottomBarCenter {
-        scale: 0.9;
-      }
-
-      div#bottomBarRight {
-        scale: 0.85;
-        padding-right: 0em;
-      }
-
-      html.csp-bottom-bar-enabled
-        [data-app-shell-main-content-layout="thread-edge-scroll"] {
-        --app-shell-main-content-frame-top-offset: 0px !important;
-      }
-
-      html.csp-bottom-bar-ready
-        [data-app-shell-main-titlebar="true"]:has(> [data-csp-bottom-native-actions]) {
-        contain: none !important;
-      }
-
-      html.csp-bottom-bar-ready [data-csp-bottom-native-actions] {
-        position: fixed !important;
-        position-anchor: none !important;
-        position-area: none !important;
-        inset: auto !important;
-        top: var(--csp-bottom-native-actions-top, 0px) !important;
-        right: var(--csp-bottom-native-actions-right, 0px) !important;
-        bottom: auto !important;
-        left: auto !important;
-        justify-self: end !important;
-        align-self: end !important;
-        z-index: 50;
-        scale: 0.85;
-        transform-origin: bottom right;
-      }
-
-      @supports (anchor-name: --csp-bottom-bar-row) and
-        (position-anchor: --csp-bottom-bar-row) and
-        (top: anchor(--csp-bottom-bar-row center)) {
-        html.csp-bottom-bar-ready [data-csp-bottom-native-actions] {
-          position-anchor: --csp-bottom-bar-row !important;
-          top: anchor(--csp-bottom-bar-row center) !important;
-          right: anchor(--csp-bottom-bar-row right) !important;
-          transform: translateY(-50%) !important;
-          transform-origin: center right !important;
-        }
-      }
-
-      #bottomBarContainer button:has(svg > path[d^="M8.85719 3H15.1428C16.2266 2.99999"]),
-      #bottomBarContainer button:has(svg > path[d^="M6.83496"]),
-      #bottomBarContainer button:has(svg > path[d^="M2.6687"]),
-      #bottomBarContainer a:has(svg > path[d^="M2.6687"]),
-      #bottomBarContainer a:has(svg > path[d^="M8.85719 3H15.1428C16.2266 2.99999"]),
-      #bottomBarContainer button:has(svg > path[d^="M15.6729 3.91287C16.8918"]),
-      #bottomBarContainer button:has(svg > path[d^="M9.65723 2.66504C9.47346"]),
-      #bottomBarContainer a:has(svg > path[d^="M9.65723 2.66504C9.47346"]),
-      #bottomBarContainer a:has(svg > path[d^="M15.6729 3.91287C16.8918"]),
-      #bottomBarContainer button:has(svg > path[d^="M8.85719 3L13.5"]),
-      #bottomBarContainer a:has(svg > path[d^="M11.6663 12.6686L11.801"]),
-      #bottomBarContainer button:has(svg > path[d^="M11.6663 12.6686L11.801"]) {
-        visibility: hidden !important;
-        position: absolute !important;
-        width: 1px !important;
-        height: 1px !important;
-        overflow: hidden !important;
-      }
-
-      #bottomBarContainer .truncate,
-      #bottomBarLeft .truncate,
-      #bottomBarCenter .truncate,
-      #bottomBarRight .truncate {
-        white-space: nowrap !important;
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
-        word-break: break-word !important;
-      }
-
-      .mb-4 {
-        margin-bottom: 4px;
-      }
-    `;
-  }
-
-  function injectBottomBarStyles() {
-    let style = document.getElementById(STYLE_ID);
-    if (!(style instanceof HTMLStyleElement)) {
-      style = document.createElement('style');
-      style.id = STYLE_ID;
-      (document.head || document.documentElement).appendChild(style);
-    }
-    style.textContent = getBottomBarCss();
-  }
-
-  function findHeaderModelButton() {
-    const pageHeader = document.querySelector(SELECTORS.PAGE_HEADER);
-
-    if (pageHeader instanceof Element) {
-      const fromHeader = Array.from(
-        pageHeader.querySelectorAll(SELECTORS.MODEL_SWITCHER_BUTTON),
-      ).find((el) => !el.closest('#bottomBarContainer'));
-      if (fromHeader) return fromHeader;
-    }
-
-    return null;
-  }
-
-  function hasRelocatableConversationHeaderControls(actions) {
-    if (
-      actions instanceof Element &&
-      actions.matches('[data-app-shell-header-obstacle="true"]')
-    ) {
-      // The new shell has no action test IDs. Its conversation-only menu lives
-      // in this observed main-titlebar slot; leave blank-chat controls at home.
-      return (
-        /^\/c\/[^/]+/.test(location.pathname) &&
-        !!actions.querySelector('button[aria-haspopup="menu"]')
-      );
-    }
-    return (
-      actions instanceof Element &&
-      !!actions.querySelector(SELECTORS.CONVERSATION_HEADER_RELOCATION_CONTROLS)
-    );
-  }
-
-  function restoreInactiveConversationHeaderActions(
-    actions,
-    homeParent,
-    homeNextSibling,
-  ) {
-    if (
-      !(actions instanceof Element) ||
-      !actions.isConnected ||
-      hasRelocatableConversationHeaderControls(actions) ||
-      !(homeParent instanceof Element) ||
-      !homeParent.isConnected
-    ) {
-      return false;
-    }
-    if (actions.parentElement === homeParent) return true;
-
-    const anchor = homeNextSibling?.parentNode === homeParent ? homeNextSibling : null;
-    homeParent.insertBefore(actions, anchor);
-    return true;
-  }
-
-  function findHeaderConversationActions() {
-    const pageHeader = document.querySelector(SELECTORS.PAGE_HEADER);
-
-    if (pageHeader instanceof Element) {
-      const fromHeader = pageHeader.querySelector(SELECTORS.CONVERSATION_HEADER_ACTIONS);
-      if (
-        hasRelocatableConversationHeaderControls(fromHeader) &&
-        !fromHeader.closest('#bottomBarContainer')
-      ) {
-        return fromHeader;
-      }
-    }
-
-    return (
-        Array.from(document.querySelectorAll(SELECTORS.CONVERSATION_HEADER_ACTIONS)).find(
-          (el) =>
-            hasRelocatableConversationHeaderControls(el) &&
-            !el.closest('#bottomBarContainer'),
-        ) || null
-    );
-  }
-
   function findAnchorSnapshot() {
-    const threadBottomContainer = document.querySelector(SELECTORS.THREAD_BOTTOM_CONTAINER);
+    // Navigation keeps older threads mounted ahead of the visible page.
+    const page = document.querySelector('[data-app-shell-active-page="true"]') || document;
+    const footer = page.querySelector(SELECTORS.THREAD_BOTTOM_CONTAINER);
+    const form =
+      footer?.querySelector(SELECTORS.COMPOSER_FORM) ||
+      page.querySelector(SELECTORS.COMPOSER_FORM);
+    // Work can hydrate its composer body before it identifies the containing form.
+    const body = !form && footer?.querySelector('[data-composer-body]');
+    const mountAfterEl = form || body?.closest('form') || body;
+    if (!mountAfterEl?.parentElement) return null;
 
-    const composerForm =
-      threadBottomContainer?.querySelector(SELECTORS.COMPOSER_FORM) ||
-      document.querySelector(SELECTORS.COMPOSER_FORM);
-
-    if (!(composerForm instanceof Element)) return null;
-
-    const composerContainer =
-      composerForm.querySelector(SELECTORS.COMPOSER_SURFACE) ||
-      composerForm.querySelector('.border-token-border-default') ||
-      composerForm;
-
-    const mountAfterEl = composerForm;
-    const mountParent = composerForm.parentElement;
-    if (!(mountParent instanceof Element)) return null;
-
+    const surface = mountAfterEl.closest('[data-app-shell-main-surface]') || page;
+    // The mode switcher is a sibling of the main titlebar. Keep the entire
+    // native tree intact so React can replace its controls on the first send.
+    const header = surface.querySelector(SELECTORS.PAGE_HEADER);
+    if (!header) return null;
     return {
-      composerForm,
-      composerContainer: composerContainer instanceof Element ? composerContainer : composerForm,
-      mountParent,
+      header,
       mountAfterEl,
+      mountParent: mountAfterEl.parentElement,
+      appShell: !!body || mountAfterEl.matches(APP_SHELL_FORM),
     };
   }
 
@@ -8851,10 +8529,8 @@ div[data-markdown-copy="exclude"].text-codex-description {
     return hydratingRow;
   }
 
-  function shouldHoldStandaloneWorkBottomBar(usesNativeUtilityRow) {
-    if (usesNativeUtilityRow) return false;
-    // The app-shell composer does not have the old post-form Chat/Work row.
-    if (document.querySelector('form[data-chatgpt-composer]')) return false;
+  function shouldHoldStandaloneWorkBottomBar(usesNativeUtilityRow, appShell) {
+    if (usesNativeUtilityRow || appShell) return false;
     if (location.pathname !== '/' && location.pathname !== '/chat') return false;
     const mode =
       typeof getNativeChatWorkSurfaceMode === 'function'
@@ -8868,116 +8544,45 @@ div[data-markdown-copy="exclude"].text-codex-description {
       started: false,
       observer: null,
       scheduled: false,
-      reconcileRunning: false,
       suppressObserverUntil: 0,
       suppressedReconcileTimer: 0,
-      routeReconcileTimer: 0,
-      routeHooksInstalled: false,
 
       root: null,
-      lane: null,
       row: null,
-      left: null,
-      center: null,
-      right: null,
-
-      mountedHostParent: null,
+      header: null,
       mountedAnchor: null,
-      usesNativeUtilityRow: false,
-      composerContainer: null,
-      modelButton: null,
-      headerActions: null,
-      headerActionsHomeParent: null,
-      headerActionsHomeNextSibling: null,
-
       revealed: false,
-      shellAttachedAt: 0,
-      revealTimer: 0,
-
+      fadeTimer: 0,
       opacityValue: 0.6,
       opacityPromise: null,
-
-      textScaleResizeObserver: null,
-      textScaleObservedRoot: null,
-      textScaleResizeHandler: null,
-      textScaleWindowBound: false,
-      nativeActionsPositionFrame: 0,
-      nativeActionsPositionHandler: null,
-
+      resizeObserver: null,
+      positionFrame: 0,
       nonCriticalHelpersStarted: false,
       profileButtonObserverStarted: false,
-      attachCount: 0,
-      observationRoot: null,
     };
 
-    function applyReadyState(ready) {
-      setReadyState(Boolean(ready));
-    }
-
-    function clearNativeHeaderActionsPosition() {
-      document.documentElement?.style.removeProperty('--csp-bottom-native-actions-top');
-      document.documentElement?.style.removeProperty('--csp-bottom-native-actions-right');
-    }
-
-    function updateNativeHeaderActionsPosition() {
-      const actions = state.headerActions;
-      const row = state.row;
-      if (
-        !(actions instanceof Element) ||
-        !actions.isConnected ||
-        !actions.hasAttribute('data-csp-bottom-native-actions') ||
-        !(row instanceof Element) ||
-        !row.isConnected
-      ) {
-        clearNativeHeaderActionsPosition();
-        return false;
-      }
-
+    // CSS anchors follow layout and scroll without per-frame reads. Supply
+    // viewport coordinates for browsers or containing blocks without anchors.
+    function updateHeaderPosition() {
+      const { header, row } = state;
+      if (!header?.isConnected || !row?.isConnected) return;
       const rect = row.getBoundingClientRect();
-      if (!(rect.width > 0) || !(rect.height > 0)) {
-        clearNativeHeaderActionsPosition();
-        return false;
+      if (!rect.width || !rect.height) {
+        clearReadyState();
+        return;
       }
-
-      const roundToHundredth = (value) => Math.round(value * 100) / 100;
-      document.documentElement.style.setProperty(
-        '--csp-bottom-native-actions-top',
-        `${roundToHundredth(rect.top)}px`,
-      );
-      document.documentElement.style.setProperty(
-        '--csp-bottom-native-actions-right',
-        `${roundToHundredth(window.innerWidth - rect.right)}px`,
-      );
-      return true;
+      header.style.setProperty('--csp-bar-top', `${rect.top}px`);
+      header.style.setProperty('--csp-bar-left', `${rect.left}px`);
+      header.style.setProperty('--csp-bar-width', `${rect.width}px`);
+      setReadyState(true);
     }
 
-    function scheduleNativeHeaderActionsPositionUpdate() {
-      if (state.nativeActionsPositionFrame) return;
-      state.nativeActionsPositionFrame = window.requestAnimationFrame(() => {
-        state.nativeActionsPositionFrame = 0;
-        updateNativeHeaderActionsPosition();
+    function schedulePositionUpdate() {
+      if (state.positionFrame || !state.header) return;
+      state.positionFrame = requestAnimationFrame(() => {
+        state.positionFrame = 0;
+        updateHeaderPosition();
       });
-    }
-
-    function ensureNativeHeaderActionsPositionWatchers() {
-      if (state.nativeActionsPositionHandler) return;
-
-      state.nativeActionsPositionHandler = scheduleNativeHeaderActionsPositionUpdate;
-      window.addEventListener('resize', state.nativeActionsPositionHandler, { passive: true });
-      window.addEventListener('scroll', state.nativeActionsPositionHandler, {
-        capture: true,
-        passive: true,
-      });
-      window.visualViewport?.addEventListener(
-        'resize',
-        state.nativeActionsPositionHandler,
-        { passive: true },
-      );
-      window.visualViewport?.addEventListener(
-        'scroll',
-        state.nativeActionsPositionHandler,
-        { passive: true },
-      );
     }
 
     function start() {
@@ -8985,10 +8590,16 @@ div[data-markdown-copy="exclude"].text-codex-description {
       state.started = true;
 
       void loadOpacityValue(); // async, but not blocking first mount
-      ensureNativeHeaderActionsPositionWatchers();
+      state.resizeObserver = new ResizeObserver(updateHeaderPosition);
+      window.addEventListener('resize', schedulePositionUpdate, { passive: true });
+      window.visualViewport?.addEventListener('resize', schedulePositionUpdate, { passive: true });
+      if (!CSS.supports('top: anchor(--csp-bottom-bar-row top)')) {
+        window.addEventListener('scroll', schedulePositionUpdate, { capture: true, passive: true });
+        window.visualViewport?.addEventListener('scroll', schedulePositionUpdate, { passive: true });
+      }
       installRouteReconcileHooks();
       installMainObserver();
-      scheduleReconcile('start');
+      scheduleReconcile();
     }
 
     function loadOpacityValue() {
@@ -9027,81 +8638,83 @@ div[data-markdown-copy="exclude"].text-codex-description {
     }
 
     function applyIdleOpacity() {
-      const opacity = String(coerceStoredNumber(state.opacityValue, 0.6));
+      const active = [state.root, state.header].some((el) => el?.matches(':hover, :focus-within'));
+      const opacity = active ? '1' : String(state.opacityValue);
+      if (state.row) state.row.style.opacity = opacity;
+      state.header?.style.setProperty('--csp-bar-opacity', opacity);
+      setGrayscale(!active);
+    }
 
-      if (state.root instanceof HTMLElement) {
-        state.root.style.opacity = '1';
+    function showControls() {
+      clearTimeout(state.fadeTimer);
+      applyIdleOpacity();
+    }
+
+    function scheduleFade() {
+      clearTimeout(state.fadeTimer);
+      state.fadeTimer = window.setTimeout(applyIdleOpacity, 2500);
+    }
+
+    function watchControls(element, enabled) {
+      const method = enabled ? 'addEventListener' : 'removeEventListener';
+      element[method]('mouseenter', showControls);
+      element[method]('focusin', showControls);
+      element[method]('mouseleave', scheduleFade);
+      element[method]('focusout', scheduleFade);
+    }
+
+    function useHeader(header) {
+      if (state.header === header) return;
+      if (state.header) {
+        watchControls(state.header, false);
+        state.header.removeAttribute('data-csp-bottom-header');
+        for (const property of ['top', 'left', 'width', 'opacity']) {
+          state.header.style.removeProperty(`--csp-bar-${property}`);
+        }
       }
-
-      if (state.row instanceof HTMLElement) {
-        state.row.style.opacity = opacity;
-        return;
-      }
-
-      if (state.root instanceof HTMLElement) {
-        state.root.style.opacity = opacity;
+      state.header = header;
+      if (header) {
+        header.setAttribute('data-csp-bottom-header', '');
+        watchControls(header, true);
       }
     }
 
-    // biome-ignore lint/correctness/noUnusedFunctionParameters: keep snapshot placeholder for observer call shape
-    function resolveObservationRoot(snapshot = null) {
-      return document.body || document.documentElement || null;
+    function isRelevantMutation(mutation) {
+      const { target, addedNodes, removedNodes } = mutation;
+      if (!(target instanceof Element) || state.root?.contains(target)) return false;
+      if (mutation.type === 'attributes') return true;
+      if (target.closest(RELEVANT_MUTATION_SELECTOR)) return true;
+      return [...addedNodes, ...removedNodes].some(
+        (node) => node === state.root || nodeMatchesSelector(node, RELEVANT_MUTATION_SELECTOR),
+      );
     }
 
-    function observeMainRoot(root) {
-      if (!(root instanceof Node) || !(state.observer instanceof MutationObserver)) return;
-      if (state.observationRoot === root) return;
-
-      state.observer.disconnect();
-      state.observer.observe(root, {
+    function installMainObserver() {
+      state.observer = new MutationObserver((mutations) => {
+        if (!mutations.some(isRelevantMutation)) return;
+        // A cached-page switch or React remount needs a new anchor immediately.
+        if (
+          performance.now() < state.suppressObserverUntil &&
+          state.root?.isConnected &&
+          state.header?.isConnected &&
+          state.mountedAnchor?.isConnected &&
+          !mutations.some((mutation) => mutation.attributeName === 'data-app-shell-active-page')
+        ) {
+          scheduleReconcileAfterSuppression();
+          return;
+        }
+        scheduleReconcile();
+      });
+      state.observer.observe(document.body || document.documentElement, {
         childList: true,
         subtree: true,
+        attributeFilter: [
+          'data-app-shell-active-page',
+          'data-app-shell-titlebar',
+          'data-thread-find-composer',
+          'data-chatgpt-composer',
+        ],
       });
-      state.observationRoot = root;
-    }
-
-    function installMainObserver(snapshot = null) {
-      if (!(state.observer instanceof MutationObserver)) {
-        state.observer = new MutationObserver((mutations) => {
-          if (!mutations.length) return;
-
-          if (performance.now() < state.suppressObserverUntil) {
-            if (
-              !mutations.every(isInternalBottomBarMutation) &&
-              mutations.some(isRelevantMutation)
-            ) {
-              scheduleReconcileAfterSuppression();
-            }
-            return;
-          }
-
-          if (mutations.every(isInternalBottomBarMutation)) return;
-
-          if (
-            !(state.root instanceof Element) ||
-            !state.root.isConnected ||
-            (state.mountedHostParent && !state.mountedHostParent.isConnected) ||
-            (state.mountedAnchor && !state.mountedAnchor.isConnected)
-          ) {
-            scheduleReconcile('repair:tracked_node_disconnected');
-            return;
-          }
-
-          if (!mutations.some(isRelevantMutation)) return;
-
-          const repairReason = getRepairReason();
-          if (repairReason) {
-            scheduleReconcile(`repair:${repairReason}`);
-            return;
-          }
-
-          scheduleReconcile(
-            state.revealed ? 'mutation:relevant_after_reveal' : 'mutation:relevant_before_reveal',
-          );
-        });
-      }
-
-      observeMainRoot(resolveObservationRoot(snapshot));
     }
 
     function scheduleReconcileAfterSuppression() {
@@ -9109,7 +8722,7 @@ div[data-markdown-copy="exclude"].text-codex-description {
       const remainingMs = Math.max(0, state.suppressObserverUntil - performance.now());
       state.suppressedReconcileTimer = window.setTimeout(() => {
         state.suppressedReconcileTimer = 0;
-        scheduleReconcile('mutation:relevant_during_suppression');
+        scheduleReconcile();
       }, remainingMs + 16);
     }
 
@@ -9123,80 +8736,14 @@ div[data-markdown-copy="exclude"].text-codex-description {
 
       requestAnimationFrame(() => {
         state.scheduled = false;
-        void reconcile();
+        reconcile();
       });
     }
 
-    function isConversationPath(pathname) {
-      return pathname === '/' || pathname === '/chat' || /^\/c\/[^/]+(?:\/|$)/.test(pathname);
-    }
-
-    function kickRouteReconcile() {
-      scheduleReconcile();
-      requestAnimationFrame(() => requestAnimationFrame(scheduleReconcile));
-
-      clearTimeout(state.routeReconcileTimer);
-      state.routeReconcileTimer = window.setTimeout(() => {
-        state.routeReconcileTimer = 0;
-        scheduleReconcile();
-      }, 180);
-    }
-
     function installRouteReconcileHooks() {
-      if (state.routeHooksInstalled) return;
-      state.routeHooksInstalled = true;
-
-      document.addEventListener(
-        'click',
-        (event) => {
-          const target = event.target instanceof Element ? event.target : null;
-          const anchor = target?.closest('a[href]');
-          if (!(anchor instanceof HTMLAnchorElement)) return;
-          if (anchor.target && anchor.target.toLowerCase() !== '_self') return;
-
-          let destination;
-          try {
-            destination = new URL(anchor.href, location.href);
-          } catch {
-            return;
-          }
-
-          if (
-            destination.origin !== location.origin ||
-            !isConversationPath(destination.pathname) ||
-            destination.pathname === location.pathname
-          ) {
-            return;
-          }
-
-          kickRouteReconcile();
-        },
-        true,
-      );
-
-      const onHistoryNavigation = () => {
-        if (isConversationPath(location.pathname)) kickRouteReconcile();
-      };
-      window.addEventListener('popstate', onHistoryNavigation);
-      window.addEventListener('hashchange', onHistoryNavigation);
-    }
-
-    function ensureStableAnchor(snapshot) {
-      if (
-        !(snapshot?.mountParent instanceof Element) ||
-        !snapshot.mountParent.isConnected ||
-        !(snapshot?.mountAfterEl instanceof Element) ||
-        !snapshot.mountAfterEl.isConnected
-      ) {
-        return false;
-      }
-
-      state.mountedHostParent = snapshot.mountParent;
-      state.mountedAnchor = snapshot.mountAfterEl;
-      state.composerContainer = snapshot.composerContainer;
-      installMainObserver(snapshot);
-
-      return true;
+      window.navigation?.addEventListener('currententrychange', scheduleReconcile);
+      window.addEventListener('popstate', scheduleReconcile);
+      window.addEventListener('hashchange', scheduleReconcile);
     }
 
     function withScrollPreserved(fn) {
@@ -9210,528 +8757,46 @@ div[data-markdown-copy="exclude"].text-codex-description {
       }
     }
 
-    function createRoot() {
-      let root = document.getElementById('bottomBarContainer');
-
-      if (!(root instanceof HTMLElement)) {
-        root = document.createElement('div');
-        root.id = 'bottomBarContainer';
+    function mountRow(snapshot, nativeUtilityRow) {
+      if (!state.root) {
+        state.root = document.createElement('div');
+        state.root.id = 'bottomBarContainer';
+        state.row = document.createElement('div');
+        state.row.id = 'bottomBarRow';
+        state.root.appendChild(state.row);
+        watchControls(state.root, true);
+        state.resizeObserver.observe(state.row);
       }
+      const { root, row } = state;
+      const { mountParent, mountAfterEl } = snapshot;
+      root.dataset.layout = nativeUtilityRow ? 'native-utility-row' : 'standalone';
+      injectStaticButtons(row);
 
-      Object.assign(root.style, ROOT_STYLE, {
-        visibility: state.revealed ? '' : 'hidden',
-      });
-
-      root.dataset.pending = state.revealed ? 'false' : 'true';
-
-      if (!root.__cspHoverBound) {
-        let fadeT = 0;
-
-        const toIdleOpacity = () => {
-          applyIdleOpacity();
-          if (typeof setGrayscale === 'function') setGrayscale(true);
-        };
-
-        root.addEventListener('mouseover', () => {
-          clearTimeout(fadeT);
-          if (state.root instanceof HTMLElement) {
-            state.root.style.opacity = '1';
-          }
-          if (state.row instanceof HTMLElement) {
-            state.row.style.opacity = '1';
-          }
-          if (typeof setGrayscale === 'function') setGrayscale(false);
-        });
-
-        root.addEventListener('mouseout', () => {
-          fadeT = window.setTimeout(toIdleOpacity, 2500);
-        });
-
-        root.__cspHoverBound = true;
-
-        window.setTimeout(() => {
-          if (root.isConnected) toIdleOpacity();
-        }, 2500);
-      }
-
-      state.root = root;
-      ensureTextScaleWatchers(root);
-
-      return root;
-    }
-
-    function ensureTextScaleWatchers(root) {
-      if (!state.textScaleResizeHandler) {
-        state.textScaleResizeHandler = createDebounce(() => {
-          const snapshot = findAnchorSnapshot();
-          if (snapshot) {
-            syncShellGeometry(snapshot);
-          }
-
-          if (state.root instanceof Element) {
-            adjustBottomBarTextScaling(state.root);
-          }
-          updateNativeHeaderActionsPosition();
-        }, 100);
-      }
-
-      if (!state.textScaleWindowBound) {
-        window.addEventListener('resize', state.textScaleResizeHandler);
-        state.textScaleWindowBound = true;
-      }
-
-      if (state.textScaleObservedRoot === root && state.textScaleResizeObserver) return;
-
-      if (state.textScaleResizeObserver) {
-        state.textScaleResizeObserver.disconnect();
-      }
-
-      state.textScaleResizeObserver = new ResizeObserver(state.textScaleResizeHandler);
-      state.textScaleResizeObserver.observe(root);
-      if (state.row instanceof Element && state.row !== root) {
-        state.textScaleResizeObserver.observe(state.row);
-      }
-      state.textScaleObservedRoot = root;
-    }
-
-    function ensureSlot(id, styles) {
-      let el = document.getElementById(id);
-      if (!(el instanceof HTMLElement)) {
-        el = document.createElement('div');
-        el.id = id;
-      }
-      Object.assign(el.style, styles);
-      return el;
-    }
-
-    function syncShellGeometry(snapshot) {
-      if (!(state.root instanceof HTMLElement)) return;
-      if (!(snapshot?.composerContainer instanceof Element)) return;
-
-      if (state.usesNativeUtilityRow) {
-        state.root.style.width = 'auto';
-        return;
-      }
-
-      const width = Math.max(0, Math.round(snapshot.composerContainer.clientWidth * 10) / 10);
-      if (!width) return;
-
-      state.root.style.width = `${width}px`;
-    }
-
-    function ensureShell(snapshot) {
-      if (
-        !(snapshot?.mountParent instanceof Element) ||
-        !(snapshot?.mountAfterEl instanceof Element)
-      ) {
-        return null;
-      }
-
-      const root = createRoot();
-      const nativeUtilityRow = findNativeComposerUtilityRow(snapshot);
-      state.usesNativeUtilityRow = nativeUtilityRow instanceof HTMLElement;
-      root.dataset.layout = state.usesNativeUtilityRow ? 'native-utility-row' : 'standalone';
-      const holdStandaloneWorkBar = shouldHoldStandaloneWorkBottomBar(state.usesNativeUtilityRow);
-      if (holdStandaloneWorkBar) {
-        state.revealed = false;
-        root.style.visibility = 'hidden';
-        root.dataset.pending = 'true';
-        applyReadyState(false);
-      }
-
-      state.lane = ensureSlot('bottomBarLane', SHELL_SLOT_STYLES.lane);
-      state.row = ensureSlot('bottomBarRow', SHELL_SLOT_STYLES.row);
-      state.left = ensureSlot('bottomBarLeft', SHELL_SLOT_STYLES.left);
-      state.center = ensureSlot('bottomBarCenter', SHELL_SLOT_STYLES.center);
-      state.right = ensureSlot('bottomBarRight', SHELL_SLOT_STYLES.right);
-
-      if (state.lane.parentElement !== root) root.appendChild(state.lane);
-      if (state.row.parentElement !== state.lane) state.lane.appendChild(state.row);
-
-      if (state.left.parentElement !== state.row) state.row.appendChild(state.left);
-      if (state.right.parentElement !== state.row) state.row.appendChild(state.right);
-      if (state.center.parentElement !== state.row || state.center.nextSibling !== state.right) {
-        state.row.insertBefore(state.center, state.right);
-      }
-
-      injectStaticButtons(state.left);
-      syncShellGeometry(snapshot);
-      applyIdleOpacity();
-
-      const mountParent = state.usesNativeUtilityRow ? nativeUtilityRow : snapshot.mountParent;
-      const mountAfterEl = snapshot.mountAfterEl;
-      const needsAttach = state.usesNativeUtilityRow
-        ? root.parentElement !== mountParent || mountParent.firstElementChild !== root
+      const needsAttach = nativeUtilityRow
+        ? nativeUtilityRow.firstElementChild !== root
         : root.parentElement !== mountParent || root.previousElementSibling !== mountAfterEl;
-
       if (needsAttach) {
         suppressOwnMutations(350);
-
         withScrollPreserved(() => {
-          if (state.usesNativeUtilityRow) {
-            mountParent.insertBefore(root, mountParent.firstChild);
-          } else {
-            mountParent.insertBefore(root, mountAfterEl.nextSibling);
-          }
+          if (nativeUtilityRow) nativeUtilityRow.prepend(root);
+          else mountAfterEl.after(root);
         });
-
-        state.attachCount += 1;
-        state.mountedHostParent = mountParent;
-        state.mountedAnchor = mountAfterEl;
-        state.composerContainer = snapshot.composerContainer;
-        state.shellAttachedAt = performance.now();
-      } else {
-        state.mountedHostParent = mountParent;
-        state.mountedAnchor = mountAfterEl;
-        state.composerContainer = snapshot.composerContainer;
       }
-
+      if (state.mountedAnchor !== mountAfterEl) {
+        if (state.mountedAnchor) state.resizeObserver.unobserve(state.mountedAnchor);
+        state.mountedAnchor = mountAfterEl;
+        state.resizeObserver.observe(mountAfterEl);
+      }
       window.__cspInjectOrToggleArrowButtons?.(root);
-
-      return {
-        bottomBar: root,
-        left: state.left,
-        center: state.center,
-        right: state.right,
-      };
     }
 
-    function resolveMountedSlotNode(slot, preferredNode, previousNode) {
-      if (preferredNode instanceof Element) return preferredNode;
-      if (
-        previousNode instanceof Element &&
-        previousNode.isConnected &&
-        slot instanceof Element &&
-        slot.contains(previousNode)
-      ) {
-        return previousNode;
-      }
-      return null;
-    }
-
-    function rememberHeaderActionsHome(actions) {
-      if (!(actions instanceof Element) || actions.closest('#bottomBarContainer')) return;
-      const parent = actions.parentElement;
-      if (!(parent instanceof Element) || !parent.isConnected) return;
-
-      state.headerActionsHomeParent = parent;
-      state.headerActionsHomeNextSibling = actions.nextSibling;
-    }
-
-    function releaseInactiveHeaderActions() {
-      if (
-        !(state.headerActions instanceof Element) ||
-        hasRelocatableConversationHeaderControls(state.headerActions)
-      ) {
-        return;
-      }
-
-      if (state.headerActions.matches('[data-app-shell-header-obstacle="true"]')) {
-        state.headerActions.removeAttribute('data-csp-bottom-native-actions');
-        state.headerActions = null;
-        clearNativeHeaderActionsPosition();
-        return;
-      }
-
-      suppressOwnMutations(300);
-      if (
-        restoreInactiveConversationHeaderActions(
-          state.headerActions,
-          state.headerActionsHomeParent,
-          state.headerActionsHomeNextSibling,
-        )
-      ) {
-        state.headerActions = null;
-      }
-    }
-
-    function syncSlotContent(slot, node) {
-      if (!(slot instanceof Element)) return null;
-
-      // React must retain ownership of the app-shell slot's parent/child tree.
-      // Viewport coordinates relocate its presentation without moving native nodes.
-      if (
-        node instanceof Element &&
-        node.matches('[data-app-shell-header-obstacle="true"]')
-      ) {
-        node.setAttribute('data-csp-bottom-native-actions', '');
-        return node;
-      }
-
-      let changed = false;
-
-      Array.from(slot.children).forEach((child) => {
-        if (child === node) return;
-        child.remove();
-        changed = true;
-      });
-
-      if (!(node instanceof Element)) return null;
-
-      if (node.parentElement !== slot || slot.lastElementChild !== node || changed) {
-        suppressOwnMutations(300);
-        slot.appendChild(node);
-      }
-
-      return node;
-    }
-
-    function syncLeftSlotContent(left, node) {
-      if (!(left instanceof Element)) return null;
-
-      Array.from(left.children).forEach((child) => {
-        if (child === node) return;
-        if (STATIC_BUTTON_KEEP_IDS.has(child.dataset.id)) return;
-        child.remove();
-      });
-
-      if (!(node instanceof Element)) return null;
-
-      node.style.marginLeft = 'calc(36px - 1em)';
-
-      const newChatButton = left.querySelector(`button[data-id="${STATIC_BUTTON_IDS.newChat}"]`);
-      const alreadyPositioned =
-        node.parentElement === left &&
-        (!newChatButton || newChatButton.nextElementSibling === node);
-
-      if (!alreadyPositioned) {
-        suppressOwnMutations(300);
-
-        if (newChatButton?.nextSibling) {
-          left.insertBefore(node, newChatButton.nextSibling);
-        } else if (newChatButton) {
-          left.appendChild(node);
-        } else {
-          left.appendChild(node);
-        }
-      }
-
-      return node;
-    }
-
-    function shouldMarkBottomBarReady() {
-      return state.revealed;
-    }
-
-    function getRevealDecision(nextModelButton) {
-      if (shouldHoldStandaloneWorkBottomBar(state.usesNativeUtilityRow)) {
-        clearTimeout(state.revealTimer);
-        return {
-          shouldReveal: false,
-          reason: 'waiting_for_native_utility_row',
-        };
-      }
-
-      const hasPrimaryControl = !!nextModelButton || !!state.modelButton;
-      const waitedMs = performance.now() - state.shellAttachedAt;
-      const waitedLongEnough = waitedMs >= 250;
-
-      if (!hasPrimaryControl && !waitedLongEnough) {
-        clearTimeout(state.revealTimer);
-        state.revealTimer = window.setTimeout(() => {
-          scheduleReconcile('reveal_wait_timeout');
-        }, 250);
-
-        return {
-          shouldReveal: false,
-          reason: 'waiting_for_model_button',
-        };
-      }
-
-      clearTimeout(state.revealTimer);
-
-      return {
-        shouldReveal: true,
-        reason: hasPrimaryControl ? 'primary_control_ready' : 'timeout',
-      };
-    }
-
-    // biome-ignore lint/correctness/noUnusedFunctionParameters: retain revealDecision in the reveal pipeline signature
-    function commitReveal(shell, nextModelButton, nextHeaderActions, revealDecision) {
-      if (!shell) return;
-
-      state.modelButton = syncLeftSlotContent(
-        shell.left,
-        resolveMountedSlotNode(shell.left, nextModelButton, state.modelButton),
-      );
-
-      state.headerActions = syncSlotContent(
-        shell.right,
-        resolveMountedSlotNode(shell.right, nextHeaderActions, state.headerActions),
-      );
-
-      adjustBottomBarTextScaling(shell.bottomBar);
-      updateNativeHeaderActionsPosition();
-      window.__cspEnsureDisclaimerHider?.();
-
-      if (shell.bottomBar instanceof HTMLElement) {
-        shell.bottomBar.style.visibility = '';
-        shell.bottomBar.dataset.pending = 'false';
-      }
-
-      state.revealed = true;
-
-      applyReadyState(shouldMarkBottomBarReady());
-    }
-
-    function syncRevealedSlots(shell, nextModelButton, nextHeaderActions) {
-      if (!shell) return;
-
-      clearTimeout(state.revealTimer);
-
-      state.modelButton = syncLeftSlotContent(
-        shell.left,
-        resolveMountedSlotNode(shell.left, nextModelButton, state.modelButton),
-      );
-
-      state.headerActions = syncSlotContent(
-        shell.right,
-        resolveMountedSlotNode(shell.right, nextHeaderActions, state.headerActions),
-      );
-
-      adjustBottomBarTextScaling(shell.bottomBar);
-      updateNativeHeaderActionsPosition();
-      window.__cspEnsureDisclaimerHider?.();
-      applyReadyState(shouldMarkBottomBarReady());
-    }
-
-    function getRepairReason() {
-      if (!(state.root instanceof Element)) return null;
-      if (!state.root.isConnected) return 'root_disconnected';
-
-      if (!(state.left instanceof Element)) return 'left_slot_missing';
-      if (!(state.center instanceof Element)) return 'center_slot_missing';
-      if (!(state.right instanceof Element)) return 'right_slot_missing';
-
-      if (state.mountedHostParent && !state.mountedHostParent.isConnected) {
-        return 'mount_parent_disconnected';
-      }
-
-      if (state.mountedAnchor && !state.mountedAnchor.isConnected) {
-        return 'anchor_disconnected';
-      }
-
-      if (state.mountedHostParent && state.root.parentElement !== state.mountedHostParent) {
-        return 'mount_parent_mismatch';
-      }
-
-      if (state.usesNativeUtilityRow) {
-        if (state.mountedHostParent?.firstElementChild !== state.root) {
-          return 'native_utility_row_order_mismatch';
-        }
-      } else if (state.mountedAnchor && state.root.previousElementSibling !== state.mountedAnchor) {
-        return 'anchor_mismatch';
-      }
-
-      if (!state.left.querySelector(`button[data-id="${STATIC_BUTTON_IDS.sidebar}"]`)) {
-        return 'static_sidebar_missing';
-      }
-
-      if (!state.left.querySelector(`button[data-id="${STATIC_BUTTON_IDS.newChat}"]`)) {
-        return 'static_newchat_missing';
-      }
-
-      if (state.modelButton instanceof Element) {
-        if (!state.modelButton.isConnected) return 'model_button_disconnected';
-        if (!state.left.contains(state.modelButton)) return 'model_button_unmounted';
-      }
-
-      if (state.headerActions instanceof Element) {
-        if (!state.headerActions.isConnected) return 'header_actions_disconnected';
-        if (
-          !state.headerActions.hasAttribute('data-csp-bottom-native-actions') &&
-          !state.right.contains(state.headerActions)
-        ) return 'header_actions_unmounted';
-      }
-
-      return null;
-    }
-
-    function nodeIsInsideBottomBar(node) {
-      const el =
-        node instanceof Element
-          ? node
-          : node && node.parentElement instanceof Element
-            ? node.parentElement
-            : null;
-      return !!(el && el.closest('#bottomBarContainer') === state.root);
-    }
-
-    function nodeIsInsideTrackedHeaderActions(node) {
-      const el =
-        node instanceof Element
-          ? node
-          : node && node.parentElement instanceof Element
-            ? node.parentElement
-            : null;
-      return !!(
-        el &&
-        state.headerActions instanceof Element &&
-        (el === state.headerActions || state.headerActions.contains(el))
-      );
-    }
-
-    function isInternalBottomBarMutation(mutation) {
-      // The relocated container stays React-owned. Its first-message hydration must reconcile.
-      if (nodeIsInsideTrackedHeaderActions(mutation.target)) return false;
-      if (!nodeIsInsideBottomBar(mutation.target)) return false;
-
-      const touchedOutside = [...mutation.addedNodes, ...mutation.removedNodes].some(
-        (node) => !nodeIsInsideBottomBar(node),
-      );
-
-      return !touchedOutside;
-    }
-
-    function elementTouchesTrackedNode(element, tracked) {
-      return (
-        tracked instanceof Element &&
-        (element === tracked || element.contains(tracked) || tracked.contains(element))
-      );
-    }
-
-    function nodeTouchesRelevant(node) {
-      if (!(node instanceof Element)) return false;
-      if (node.closest('#bottomBarContainer')) return false;
-
-      if (
-        RELEVANT_MUTATION_SELECTORS.some(
-          (selector) => node.matches(selector) || !!node.querySelector(selector),
-        )
-      ) {
-        return true;
-      }
-
-      if (elementTouchesTrackedNode(node, state.mountedAnchor)) return true;
-      if (elementTouchesTrackedNode(node, state.composerContainer)) return true;
-      if (elementTouchesTrackedNode(node, state.modelButton)) return true;
-      if (elementTouchesTrackedNode(node, state.headerActions)) return true;
-
-      return false;
-    }
-
-    function isRelevantMutation(mutation) {
-      const target = mutation.target instanceof Element ? mutation.target : null;
-
-      if (target && elementTouchesTrackedNode(target, state.headerActions)) return true;
-
-      if (target && !target.closest('#bottomBarContainer')) {
-        if (
-          target.closest(SELECTORS.PAGE_HEADER) ||
-          target.closest(SELECTORS.THREAD_BOTTOM_CONTAINER) ||
-          target.closest(SELECTORS.THREAD_BOTTOM) ||
-          target.closest(SELECTORS.COMPOSER_FORM)
-        ) {
-          return true;
-        }
-
-        if (elementTouchesTrackedNode(target, state.mountedAnchor)) return true;
-        if (elementTouchesTrackedNode(target, state.composerContainer)) return true;
-        if (elementTouchesTrackedNode(target, state.modelButton)) return true;
-        if (elementTouchesTrackedNode(target, state.headerActions)) return true;
-      }
-
-      return [...mutation.addedNodes, ...mutation.removedNodes].some(nodeTouchesRelevant);
+    function restoreHeader() {
+      clearReadyState();
+      useHeader(null);
+      if (state.mountedAnchor) state.resizeObserver.unobserve(state.mountedAnchor);
+      state.mountedAnchor = null;
+      state.root?.remove();
+      state.revealed = false;
     }
 
     function maybeStartNonCriticalHelpers() {
@@ -9757,68 +8822,28 @@ div[data-markdown-copy="exclude"].text-codex-description {
       }
     }
 
-    async function reconcile() {
-      if (state.reconcileRunning) return;
-
-      state.reconcileRunning = true;
-
-      try {
-        if (hasLoginButtonPresent()) {
-          applyReadyState(false);
-          return;
-        }
-
-        const snapshot = findAnchorSnapshot();
-
-        if (!snapshot) {
-          applyReadyState(false);
-          return;
-        }
-
-        if (!ensureStableAnchor(snapshot)) {
-          applyReadyState(false);
-          return;
-        }
-
-        const shell = ensureShell(snapshot);
-        if (!shell) {
-          applyReadyState(false);
-          return;
-        }
-
-        const nextModelButton = resolveMountedSlotNode(
-          shell.left,
-          findHeaderModelButton(),
-          state.modelButton,
-        );
-
-        releaseInactiveHeaderActions();
-        const discoveredHeaderActions = findHeaderConversationActions();
-        rememberHeaderActionsHome(discoveredHeaderActions);
-        const nextHeaderActions = resolveMountedSlotNode(
-          shell.right,
-          discoveredHeaderActions,
-          state.headerActions,
-        );
-
-        state.composerContainer = snapshot.composerContainer;
-
-        if (state.revealed) {
-          syncRevealedSlots(shell, nextModelButton, nextHeaderActions);
-        } else {
-          const revealDecision = getRevealDecision(nextModelButton);
-
-          if (revealDecision.shouldReveal) {
-            commitReveal(shell, nextModelButton, nextHeaderActions, revealDecision);
-          } else {
-            applyReadyState(false);
-          }
-        }
-
-        maybeStartNonCriticalHelpers();
-      } finally {
-        state.reconcileRunning = false;
+    function reconcile() {
+      const snapshot = !isExcludedTopBarToBottomPath() && !hasLoginButtonPresent()
+        ? findAnchorSnapshot()
+        : null;
+      if (!snapshot) {
+        restoreHeader();
+        return;
       }
+
+      const nativeUtilityRow = snapshot.appShell ? null : findNativeComposerUtilityRow(snapshot);
+      if (shouldHoldStandaloneWorkBottomBar(!!nativeUtilityRow, snapshot.appShell)) {
+        restoreHeader();
+        return;
+      }
+
+      mountRow(snapshot, nativeUtilityRow);
+      useHeader(snapshot.header);
+      applyIdleOpacity();
+      updateHeaderPosition();
+      state.revealed = true;
+      window.__cspEnsureDisclaimerHider?.();
+      maybeStartNonCriticalHelpers();
     }
 
     return { start };
@@ -9953,6 +8978,7 @@ div[data-markdown-copy="exclude"].text-codex-description {
 
   function createStaticButton({ id, label, svg, activate }) {
     const btn = document.createElement('button');
+    btn.type = 'button';
     btn.setAttribute('aria-label', label);
     btn.setAttribute('data-id', id);
 
@@ -10002,23 +9028,6 @@ div[data-markdown-copy="exclude"].text-codex-description {
   }
 
   // -------------------- Bottom bar text handling --------------------
-
-  function applyOneLineEllipsis(el) {
-    el.style.setProperty('white-space', 'nowrap', 'important');
-    el.style.setProperty('overflow', 'hidden', 'important');
-    el.style.setProperty('text-overflow', 'ellipsis', 'important');
-  }
-
-  function adjustBottomBarTextScaling(bar) {
-    if (!(bar instanceof Element)) return;
-
-    bar.querySelectorAll('.truncate').forEach((el) => {
-      if (el.closest('button[data-id="static-sidebar-btn"],button[data-id="static-newchat-btn"]')) {
-        return;
-      }
-      applyOneLineEllipsis(el);
-    });
-  }
 
   // -------------------- Remove Composer Button Labels (deferred) --------------------
 
@@ -10104,7 +9113,6 @@ div[data-markdown-copy="exclude"].text-codex-description {
       }
 
       const boot = () => {
-        injectBottomBarStyles();
         window.__cspEnsureDisclaimerHider?.();
         createBottomBarController().start();
       };

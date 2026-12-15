@@ -6,6 +6,10 @@ If you don’t want to wait, go to the [CGCSP Git repo](https://github.com/bwhur
 
 ---
 
+#### 12.15.2026
+- Send Top Bar to Bottom now moves the entire toolbar below the message box. The Sidebar and New Chat buttons match ChatGPT's hover effects.
+- The Temporary Chat shortcut now turns Temporary Chat both on and off.
+
 #### 12.08.2026
 - Added: a configurable Toggle Composer Expansion shortcut and optional Auto-expand Composer with click-away collapse.
 

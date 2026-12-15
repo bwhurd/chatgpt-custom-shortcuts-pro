@@ -898,10 +898,12 @@ const temporaryChatTarget = descriptorById.get('temporary-chat-button');
 assert.deepEqual(temporaryChatTarget.matchGroups, [
   ['#codex-icon-incognito-light-16'],
   ['#codex-icon-incognito-light-20'],
+  ['#codex-icon-incognito-fill-light-16'],
+  ['#codex-icon-incognito-fill-light-20'],
   ['#chat-bubble-dashed-light-20'],
   ['#chat-bubble-checkmark-dashed-light-20'],
 ]);
-for (const symbol of ['#codex-icon-incognito-light-16', '#codex-icon-incognito-light-20']) {
+for (const [symbol] of temporaryChatTarget.matchGroups) {
   assert.match(
     contentSource,
     new RegExp(`button:has\\(svg use\\[href\\$="${symbol}"\\]\\)`),
@@ -930,12 +932,9 @@ assert.ok(
   temporaryChatHandlerSource,
   'Temporary Chat should have a directly testable runtime handler',
 );
-const temporaryChatSelectors = [
-  'button:has(svg use[href$="#codex-icon-incognito-light-16"])',
-  'button:has(svg use[href$="#codex-icon-incognito-light-20"])',
-  'button:has(svg use[href$="#chat-bubble-dashed-light-20"])',
-  'button:has(svg use[href$="#chat-bubble-checkmark-dashed-light-20"])',
-];
+const temporaryChatSelectors = temporaryChatTarget.matchGroups.map(
+  ([symbol]) => `button:has(svg use[href$="${symbol}"])`,
+);
 let temporaryChatButtons = [];
 const temporaryChatSelectorQueries = [];
 const temporaryChatClicks = [];

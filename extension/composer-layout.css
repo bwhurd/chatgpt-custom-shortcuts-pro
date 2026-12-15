@@ -7,9 +7,11 @@ html.csp-bottom-bar-enabled [data-thread-scroll-footer] {
   padding-bottom: 0 !important;
 }
 
-/* The Work composer may be present before the extension bar can mount. */
+/* Keep the disabled gap during hydration unless we're reserving a complete row. */
 html.csp-bottom-bar-enabled
-[data-thread-scroll-footer]:has([data-composer-body]):not(:has(#bottomBarContainer)) {
+[data-thread-scroll-footer]:has([data-composer-body]):not(
+  :has(#bottomBarContainer, form[data-thread-find-composer="true"], form[data-chatgpt-composer])
+) {
   padding-bottom: 20px !important;
 }
 
@@ -20,15 +22,171 @@ html.csp-bottom-bar-enabled
 
 /* Reserve the 36px bar plus its 2px gap before the idle content script mounts it. */
 html.csp-bottom-bar-enabled
-[data-pip-obstacle="thread-footer"]:has(form[data-chatgpt-composer]):not(
-  :has(#bottomBarContainer)
-)::after {
+[data-pip-obstacle="thread-footer"]:has(
+  form[data-chatgpt-composer],
+  form[data-thread-find-composer="true"]
+):not(:has(#bottomBarContainer))::after {
   content: "";
   height: 38px;
   flex: 0 0 38px;
 }
 
-[data-thread-scroll-footer] #bottomBarContainer {
-  margin-top: 2px !important;
-  margin-bottom: 0 !important;
+#bottomBarContainer {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 2px 0 0;
+  overflow-anchor: none;
+  pointer-events: auto;
+}
+
+#bottomBarContainer[data-layout="native-utility-row"] {
+  margin: 0;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* On wide Work home screens the bottom tray extends 8px past the form.
+   At smaller widths ChatGPT puts that tray above the composer instead. */
+@media (width >= 640px) {
+  form[data-composer-placement="home"]:has([data-responsive-home-utility-bar][aria-hidden="false"])
+    + #bottomBarContainer {
+    margin-top: 12px;
+  }
+}
+
+/* The spacer and the two shortcut buttons participate in composer layout.
+   The original header uses the same rectangle without leaving its React tree. */
+#bottomBarRow {
+  anchor-name: --csp-bottom-bar-row;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 8px;
+  box-sizing: border-box;
+  height: 36px;
+  transition: opacity 180ms ease;
+}
+
+#bottomBarRow > button {
+  width: 36px;
+  border-radius: 50%;
+  cursor: pointer;
+  background-color: transparent;
+}
+
+#bottomBarRow > button:is(:enabled:hover, :focus-visible) {
+  background-color: var(
+    --color-background-secondary-ghost-hover,
+    color-mix(in srgb, currentColor 13%, transparent)
+  );
+}
+
+#bottomBarRow > button:enabled:active {
+  background-color: var(
+    --color-background-secondary-ghost-active,
+    color-mix(in srgb, currentColor 16%, transparent)
+  );
+}
+
+#bottomBarRow > button:focus-visible {
+  outline: 2px solid currentColor;
+}
+
+html.csp-bottom-bar-ready [data-app-shell-main-content-layout="thread-edge-scroll"] {
+  --app-shell-main-content-frame-top-offset: 0px !important;
+}
+
+/* Keep the thread's own spacing and fade, minus the former titlebar height. */
+html.csp-bottom-bar-ready
+[data-app-action-timeline-scroll]:has([data-thread-scroll-footer] #bottomBarContainer) {
+  --thread-content-top-inset: calc(var(--spacing, 4px) * 8);
+  --thread-scroll-padding-top: calc(var(--spacing, 4px) * 7);
+  --thread-floating-content-top-inset: calc(var(--spacing, 4px) * 2);
+}
+
+html.csp-bottom-bar-ready
+  [data-app-shell-main-pane]:has([data-thread-scroll-footer] #bottomBarContainer)
+  [data-app-shell-fade="true"] {
+  height: calc(var(--spacing, 4px) * 7) !important;
+}
+
+html.csp-bottom-bar-ready [data-csp-bottom-header] {
+  --app-shell-header-height: 36px;
+  --app-shell-titlebar-height: 36px;
+  --height-toolbar: 36px;
+  --csp-bar-start: 88px;
+  position: fixed !important;
+  inset: auto !important;
+  top: var(--csp-bar-top) !important;
+  left: var(--csp-bar-left) !important;
+  width: var(--csp-bar-width) !important;
+  height: 36px !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  padding-inline-start: var(--csp-bar-start) !important;
+  background: transparent !important;
+  opacity: var(--csp-bar-opacity, 1);
+  transition: opacity 180ms ease;
+  pointer-events: none;
+  z-index: 30;
+}
+
+@supports (top: anchor(--csp-bottom-bar-row top)) {
+  html.csp-bottom-bar-ready [data-csp-bottom-header] {
+    position-anchor: --csp-bottom-bar-row;
+    top: anchor(top, var(--csp-bar-top)) !important;
+    left: anchor(left, var(--csp-bar-left)) !important;
+    width: anchor-size(width, var(--csp-bar-width)) !important;
+  }
+}
+
+/* The shell reserves the entire sidebar width twice, once in the header
+   and again in its independently fixed, centered Chat/Work layer. */
+html.csp-bottom-bar-ready [data-csp-bottom-header] > [data-app-shell-header-slot] {
+  width: auto !important;
+}
+
+html.csp-bottom-bar-ready [data-csp-bottom-header] [data-app-shell-header-toolbar] {
+  height: 36px !important;
+  padding-inline: 0 !important;
+}
+
+html.csp-bottom-bar-ready
+  [data-csp-bottom-header]
+  > [data-app-shell-main-titlebar]
+  + div:not([data-app-shell-header-slot]) {
+  position: absolute !important;
+  inset: 0 max(var(--csp-bar-start), 44px) !important;
+}
+
+html.csp-bottom-bar-ready
+  [data-csp-bottom-header]
+  > [data-app-shell-main-titlebar]
+  + div:not([data-app-shell-header-slot])
+  > [aria-hidden="true"] {
+  width: 0 !important;
+}
+
+html.csp-bottom-bar-ready
+  [data-csp-bottom-header]
+  > [data-app-shell-main-titlebar]
+  + div:not([data-app-shell-header-slot])
+  > div
+  > div {
+  max-width: 100%;
+}
+
+/* The narrow shell supplies its own sidebar button inside the header. */
+@media (width < 768px) {
+  html.csp-bottom-bar-ready:has(
+      [data-csp-bottom-header] [aria-controls="browser-sidebar-popover"]
+    ) {
+    & [data-csp-bottom-header] {
+      --csp-bar-start: 0px;
+    }
+    & #bottomBarRow > button {
+      display: none !important;
+    }
+  }
 }

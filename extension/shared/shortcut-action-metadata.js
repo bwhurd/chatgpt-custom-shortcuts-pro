@@ -683,6 +683,8 @@
         [
           '#codex-icon-incognito-light-16',
           '#codex-icon-incognito-light-20',
+          '#codex-icon-incognito-fill-light-16',
+          '#codex-icon-incognito-fill-light-20',
           '#chat-bubble-dashed-light-20',
           '#chat-bubble-checkmark-dashed-light-20',
         ],
@@ -690,13 +692,15 @@
           matchGroups: [
             ['#codex-icon-incognito-light-16'],
             ['#codex-icon-incognito-light-20'],
+            ['#codex-icon-incognito-fill-light-16'],
+            ['#codex-icon-incognito-fill-light-20'],
             ['#chat-bubble-dashed-light-20'],
             ['#chat-bubble-checkmark-dashed-light-20'],
           ],
           uiStateRefs: ['probe-temporary-chat'],
           probeOnly: true,
           notes:
-            'Identified by the current Codex Incognito sprite at either rendered size or the previously observed dashed-chat sprites on a blank new Chat conversation.',
+            'The incognito icon is outlined when off and filled when on. Both sizes and legacy dashed-chat icons identify the same Temporary Chat toggle.',
         },
       ),
       byIconToken('composer-web-search-action', 'M12 2c5.522', {

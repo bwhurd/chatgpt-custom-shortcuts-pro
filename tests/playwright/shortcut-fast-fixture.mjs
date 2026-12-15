@@ -389,12 +389,19 @@ if (runnable.length) {
           await page.evaluate(() => {
             document.body.insertAdjacentHTML(
               'beforeend',
-              '<div id="conversation-header-actions"><button id="temporary-target" aria-label="Temporary chat" aria-pressed="false"><svg><use href="#chat-bubble-dashed-light-20" /></svg>Temporary</button></div>',
+              '<header data-app-shell-titlebar="true"><button id="temporary-target"><svg><use href="#codex-icon-incognito-light-16" /></svg><svg><use href="#codex-icon-incognito-light-20" /></svg>Temporary</button></header>',
             );
             window.fixtureClicks = [];
             document.querySelector('#temporary-target').onclick = (event) => {
               window.fixtureClicks.push('temporary-target');
-              event.currentTarget.setAttribute('aria-pressed', 'true');
+              const icons = event.currentTarget.querySelectorAll('use');
+              const wasOn = icons[0].getAttribute('href').includes('-fill-');
+              icons.forEach((icon, i) => {
+                icon.setAttribute(
+                  'href',
+                  `#codex-icon-incognito${wasOn ? '' : '-fill'}-light-${i ? 20 : 16}`,
+                );
+              });
             };
           });
         }
@@ -1681,17 +1688,19 @@ if (runnable.length) {
                 'Second key must restore toggle state',
               );
             } else {
+              const icon = page.locator('#temporary-target use').first();
+              assert.equal(await icon.getAttribute('href'), '#codex-icon-incognito-fill-light-16');
+              await page.keyboard.press(`Alt+${code}`);
               assert.equal(
-                await page.locator('#temporary-target').getAttribute('aria-pressed'),
-                'true',
+                await icon.getAttribute('href'),
+                '#codex-icon-incognito-light-16',
+                'The second shortcut must turn off Temporary Chat',
               );
-              await page
-                .locator('#conversation-header-actions')
-                .evaluate((element) => element.remove());
+              await page.locator('#temporary-target').evaluate((element) => element.remove());
               await page.keyboard.press(`Alt+${code}`);
               assert.deepEqual(
                 await page.evaluate(() => window.fixtureClicks),
-                ['temporary-target'],
+                ['temporary-target', 'temporary-target'],
                 'Unavailable post-message control must cause no activation',
               );
             }

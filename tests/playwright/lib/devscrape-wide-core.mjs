@@ -2611,6 +2611,8 @@ function buildProbeCaptureMarkup(page, definition, { targetLocator = null } = {}
         const selectors = [
           'button:has(svg use[href$="#codex-icon-incognito-light-16"])',
           'button:has(svg use[href$="#codex-icon-incognito-light-20"])',
+          'button:has(svg use[href$="#codex-icon-incognito-fill-light-16"])',
+          'button:has(svg use[href$="#codex-icon-incognito-fill-light-20"])',
           'button:has(svg use[href$="#chat-bubble-dashed-light-20"])',
           'button:has(svg use[href$="#chat-bubble-checkmark-dashed-light-20"])',
         ];

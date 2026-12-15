@@ -1764,21 +1764,9 @@ test('Temporary Chat capture requires a unique visible sprite and prepares Chat 
       body: new FakeHTMLElement({ tagName: 'body' }),
       querySelectorAll(selector) {
         if (!currentChatModeSelected) return [];
-        if (selector === 'button:has(svg use[href$="#codex-icon-incognito-light-16"])') {
-          return buttons.filter((button) => button.symbol === '#codex-icon-incognito-light-16');
-        }
-        if (selector === 'button:has(svg use[href$="#codex-icon-incognito-light-20"])') {
-          return buttons.filter((button) => button.symbol === '#codex-icon-incognito-light-20');
-        }
-        if (selector === 'button:has(svg use[href$="#chat-bubble-dashed-light-20"])') {
-          return buttons.filter((button) => button.symbol === '#chat-bubble-dashed-light-20');
-        }
-        if (selector === 'button:has(svg use[href$="#chat-bubble-checkmark-dashed-light-20"])') {
-          return buttons.filter(
-            (button) => button.symbol === '#chat-bubble-checkmark-dashed-light-20',
-          );
-        }
-        return [];
+        return buttons.filter(
+          (button) => selector === `button:has(svg use[href$="${button.symbol}"])`,
+        );
       },
     };
     const page = makeEvaluationPage(document, 'https://chatgpt.com/', null, () => [chat, work]);
@@ -1795,15 +1783,12 @@ test('Temporary Chat capture requires a unique visible sprite and prepares Chat 
   assert.deepEqual(target.matchGroups, [
     ['#codex-icon-incognito-light-16'],
     ['#codex-icon-incognito-light-20'],
+    ['#codex-icon-incognito-fill-light-16'],
+    ['#codex-icon-incognito-fill-light-20'],
     ['#chat-bubble-dashed-light-20'],
     ['#chat-bubble-checkmark-dashed-light-20'],
   ]);
-  for (const symbol of [
-    '#codex-icon-incognito-light-16',
-    '#codex-icon-incognito-light-20',
-    '#chat-bubble-dashed-light-20',
-    '#chat-bubble-checkmark-dashed-light-20',
-  ]) {
+  for (const [symbol] of target.matchGroups) {
     const visibleButton = makeButton(symbol);
     const fixture = await capture([
       visibleButton,
