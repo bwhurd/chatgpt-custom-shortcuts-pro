@@ -326,8 +326,9 @@ const isCatalogDynamicModelSlot = (value) => {
 };
 const isDynamicModelNameActionId = (value) =>
   /^configure-dynamic-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(value || '').trim());
-const normalizeModelCatalog = (catalog) => {
-  if (!catalog || typeof catalog !== 'object') return null;
+const normalizeModelCatalog = (storedCatalog) => {
+  const catalog = window.ModelLabels.expandStoredCatalog(storedCatalog);
+  if (!catalog) return null;
   const frontendByConfig = {};
   const speedByConfig = {};
   const thinkingEffortIds =
@@ -1346,12 +1347,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const getModelCatalogFromSnapshot = (snapshot, profile) => {
     const suffix = profile === MODEL_CATALOG_PROFILE_LATEST ? 'Latest' : 'Legacy';
     const explicitCatalog = snapshot?.[`modelCatalog${suffix}`];
-    if (explicitCatalog) return explicitCatalog;
+    if (explicitCatalog) return window.ModelLabels.expandStoredCatalog(explicitCatalog);
     if (
       snapshot?.modelCatalog &&
       getModelCatalogProfileForCatalog(snapshot.modelCatalog) === profile
     ) {
-      return snapshot.modelCatalog;
+      return window.ModelLabels.expandStoredCatalog(snapshot.modelCatalog);
     }
     return getDefaultModelCatalogForProfile(profile);
   };

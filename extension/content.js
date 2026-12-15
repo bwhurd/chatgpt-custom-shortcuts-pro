@@ -11195,21 +11195,16 @@ form.w-full[data-type="unified-composer"] {
         modelNamesLatest,
         modelNamesLegacy,
       } = stored;
-      const genericProfile = getProfileForCatalog(modelCatalog);
+      const genericCatalog = ModelLabels.expandStoredCatalog(modelCatalog);
+      const genericProfile = getProfileForCatalog(genericCatalog);
       MODEL_CATALOG_BY_PROFILE[MODEL_PICKER_PROFILE_LATEST] =
-        modelCatalogLatest && typeof modelCatalogLatest === 'object'
-          ? modelCatalogLatest
-          : genericProfile === MODEL_PICKER_PROFILE_LATEST
-            ? modelCatalog
-            : null;
+        ModelLabels.expandStoredCatalog(modelCatalogLatest) ||
+        (genericProfile === MODEL_PICKER_PROFILE_LATEST ? genericCatalog : null);
       MODEL_CATALOG_BY_PROFILE[MODEL_PICKER_PROFILE_LEGACY] =
-        modelCatalogLegacy && typeof modelCatalogLegacy === 'object'
-          ? modelCatalogLegacy
-          : genericProfile === MODEL_PICKER_PROFILE_LEGACY
-            ? modelCatalog
-            : typeof ModelLabels.getDefaultLegacyCatalog === 'function'
-              ? ModelLabels.getDefaultLegacyCatalog()
-              : null;
+        ModelLabels.expandStoredCatalog(modelCatalogLegacy) ||
+        (genericProfile === MODEL_PICKER_PROFILE_LEGACY
+          ? genericCatalog
+          : ModelLabels.getDefaultLegacyCatalog?.() || null);
       MODEL_NAMES_BY_PROFILE[MODEL_PICKER_PROFILE_LATEST] = Array.isArray(modelNamesLatest)
         ? modelNamesLatest.slice()
         : typeof ModelLabels.defaultNames === 'function'
@@ -13534,30 +13529,33 @@ form.w-full[data-type="unified-composer"] {
           ? MODEL_PICKER_PROFILE_LATEST
           : MODEL_PICKER_PROFILE_LEGACY;
         const profileSuffix = isLatestProfile ? 'Latest' : 'Legacy';
+        const storedCatalog = window.ModelLabels.compactCatalogForStorage(catalog);
         const values = {
-          [MODEL_CATALOG_STORAGE_KEY]: catalog,
+          [MODEL_CATALOG_STORAGE_KEY]: storedCatalog,
           modelNames,
           modelNamesAt: catalog.scrapedAt,
-          [`modelCatalog${profileSuffix}`]: catalog,
+          [`modelCatalog${profileSuffix}`]: storedCatalog,
           [`modelNames${profileSuffix}`]: modelNames,
           [`modelNames${profileSuffix}At`]: catalog.scrapedAt,
         };
         if (activeModelConfigId) values.activeModelConfigId = activeModelConfigId;
         const publish = () => {
-        MODEL_CATALOG_BY_PROFILE[shortcutProfile] = catalog;
-        MODEL_NAMES_BY_PROFILE[shortcutProfile] = modelNames.slice();
-        window[`__modelCatalog${profileSuffix}`] = catalog;
-        window[`__modelNames${profileSuffix}`] = modelNames.slice();
-        if (ACTIVE_MODEL_PICKER_PROFILE === shortcutProfile) {
-          window.__modelCatalog = catalog;
-          window.MODEL_NAMES = modelNames.slice();
-        }
+          MODEL_CATALOG_BY_PROFILE[shortcutProfile] = catalog;
+          MODEL_NAMES_BY_PROFILE[shortcutProfile] = modelNames.slice();
+          window[`__modelCatalog${profileSuffix}`] = catalog;
+          window[`__modelNames${profileSuffix}`] = modelNames.slice();
+          if (ACTIVE_MODEL_PICKER_PROFILE === shortcutProfile) {
+            window.__modelCatalog = catalog;
+            window.MODEL_NAMES = modelNames.slice();
+          }
         };
         if (waitForStorage) {
           return new Promise((resolve, reject) => {
             chrome.storage.sync.set(values, () => {
-              if (chrome.runtime.lastError) {
-                reject(new Error('MODEL_CATALOG_STORAGE_FAILED'));
+              const error = chrome.runtime.lastError;
+              if (error) {
+                const detail = error.message ? ` (${error.message})` : '';
+                reject(new Error(`MODEL_CATALOG_STORAGE_FAILED${detail}`));
                 return;
               }
               publish();
@@ -14189,12 +14187,19 @@ form.w-full[data-type="unified-composer"] {
             ? initialResult.activeModelConfigId || ''
             : initialActiveModelConfigId;
           if (restored && restoredCatalog) {
-            await persistScrapedModelCatalog(restoredCatalog, {
-              activeModelConfigId: restoredActiveModelConfigId,
-              profile: initialMode,
-              waitForStorage: true,
-            });
-            if (restoredActiveModelConfigId) setCachedActiveModelConfigId(restoredActiveModelConfigId);
+            try {
+              await persistScrapedModelCatalog(restoredCatalog, {
+                activeModelConfigId: restoredActiveModelConfigId,
+                profile: initialMode,
+                waitForStorage: true,
+              });
+              if (restoredActiveModelConfigId) setCachedActiveModelConfigId(restoredActiveModelConfigId);
+            } catch (error) {
+              if (refreshResult) {
+                refreshResult.ok = false;
+                refreshResult.error = error.message;
+              }
+            }
           }
           if (!restored && refreshResult) {
             refreshResult.ok = false;
@@ -15776,20 +15781,14 @@ form.w-full[data-type="unified-composer"] {
       LAST_PERSISTED_ACTIVE_MODEL_CONFIG_ID = nextActiveModelConfigId;
     }
     if (changes.modelCatalog) {
-      const catalog =
-        changes.modelCatalog.newValue && typeof changes.modelCatalog.newValue === 'object'
-          ? changes.modelCatalog.newValue
-          : null;
+      const catalog = ModelLabels.expandStoredCatalog(changes.modelCatalog.newValue);
       const profile = getProfileForCatalog(catalog);
       MODEL_CATALOG_BY_PROFILE[profile] = catalog;
       if (ACTIVE_MODEL_PICKER_PROFILE === profile) window.__modelCatalog = catalog;
     }
     if (changes.modelCatalogLatest) {
       MODEL_CATALOG_BY_PROFILE[MODEL_PICKER_PROFILE_LATEST] =
-        changes.modelCatalogLatest.newValue &&
-        typeof changes.modelCatalogLatest.newValue === 'object'
-          ? changes.modelCatalogLatest.newValue
-          : null;
+        ModelLabels.expandStoredCatalog(changes.modelCatalogLatest.newValue);
       window.__modelCatalogLatest = MODEL_CATALOG_BY_PROFILE[MODEL_PICKER_PROFILE_LATEST];
       if (ACTIVE_MODEL_PICKER_PROFILE === MODEL_PICKER_PROFILE_LATEST) {
         window.__modelCatalog = MODEL_CATALOG_BY_PROFILE[MODEL_PICKER_PROFILE_LATEST];
@@ -15797,10 +15796,7 @@ form.w-full[data-type="unified-composer"] {
     }
     if (changes.modelCatalogLegacy) {
       MODEL_CATALOG_BY_PROFILE[MODEL_PICKER_PROFILE_LEGACY] =
-        changes.modelCatalogLegacy.newValue &&
-        typeof changes.modelCatalogLegacy.newValue === 'object'
-          ? changes.modelCatalogLegacy.newValue
-          : null;
+        ModelLabels.expandStoredCatalog(changes.modelCatalogLegacy.newValue);
       window.__modelCatalogLegacy = MODEL_CATALOG_BY_PROFILE[MODEL_PICKER_PROFILE_LEGACY];
       if (ACTIVE_MODEL_PICKER_PROFILE === MODEL_PICKER_PROFILE_LEGACY) {
         window.__modelCatalog = MODEL_CATALOG_BY_PROFILE[MODEL_PICKER_PROFILE_LEGACY];
@@ -17615,16 +17611,9 @@ ${groupMarkup.join('')}
               : buildDefaultCodes('legacy').slice();
             while (latestCodes.length < MAX) latestCodes.push('');
             while (legacyCodes.length < MAX) legacyCodes.push('');
-            window.__modelCatalog =
-              res.modelCatalog && typeof res.modelCatalog === 'object' ? res.modelCatalog : null;
-            window.__modelCatalogLatest =
-              res.modelCatalogLatest && typeof res.modelCatalogLatest === 'object'
-                ? res.modelCatalogLatest
-                : null;
-            window.__modelCatalogLegacy =
-              res.modelCatalogLegacy && typeof res.modelCatalogLegacy === 'object'
-                ? res.modelCatalogLegacy
-                : null;
+            window.__modelCatalog = window.ModelLabels.expandStoredCatalog(res.modelCatalog);
+            window.__modelCatalogLatest = window.ModelLabels.expandStoredCatalog(res.modelCatalogLatest);
+            window.__modelCatalogLegacy = window.ModelLabels.expandStoredCatalog(res.modelCatalogLegacy);
             window.__modelNamesLatest = Array.isArray(res.modelNamesLatest)
               ? res.modelNamesLatest.slice()
               : [];

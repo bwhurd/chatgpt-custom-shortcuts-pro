@@ -1135,13 +1135,57 @@
     );
   const hasThinkingEffortOption = (catalog, id) =>
     getAvailableThinkingEffortIds(catalog).includes(normalizeThinkingEffortId(id));
+  // Sync limits each item to 8 KiB. A Work scan often repeats the same five
+  // efforts and two speeds for every model. Keep each distinct list once.
+  const compactCatalogForStorage = (catalog) => {
+    if (
+      catalog?.version !== 5 ||
+      catalog.rowSets ||
+      !catalog.frontendByConfig ||
+      !catalog.speedByConfig
+    ) {
+      return catalog;
+    }
+    const rowSets = [];
+    const indexes = new Map();
+    let repeated = false;
+    const compact = (byConfig) =>
+      Object.fromEntries(
+        Object.entries(byConfig).map(([id, rows]) => {
+          const key = JSON.stringify(rows);
+          if (indexes.has(key)) {
+            repeated = true;
+            return [id, indexes.get(key)];
+          }
+          const index = rowSets.length;
+          indexes.set(key, index);
+          rowSets.push(rows);
+          return [id, index];
+        }),
+      );
+    const frontendByConfig = compact(catalog.frontendByConfig);
+    const speedByConfig = compact(catalog.speedByConfig);
+    return repeated ? { ...catalog, frontendByConfig, speedByConfig, rowSets } : catalog;
+  };
+  const expandStoredCatalog = (catalog) => {
+    if (!catalog || typeof catalog !== 'object') return null;
+    if (!Array.isArray(catalog.rowSets)) return catalog;
+    const { rowSets, ...expanded } = catalog;
+    const expand = (byConfig) =>
+      Object.fromEntries(
+        Object.entries(byConfig || {}).map(([id, index]) => {
+          const rows = Number.isInteger(index) && rowSets[index];
+          return [id, Array.isArray(rows) ? rows.map((row) => ({ ...row })) : []];
+        }),
+      );
+    expanded.frontendByConfig = expand(catalog.frontendByConfig);
+    expanded.speedByConfig = expand(catalog.speedByConfig);
+    return expanded;
+  };
   const hasFrontendAction = (catalog, actionId) => {
     const targetId = String(actionId || '').trim();
     if (!targetId || !catalog || typeof catalog !== 'object') return false;
-    const frontendByConfig =
-      catalog.frontendByConfig && typeof catalog.frontendByConfig === 'object'
-        ? catalog.frontendByConfig
-        : {};
+    const frontendByConfig = expandStoredCatalog(catalog).frontendByConfig || {};
     return Object.values(frontendByConfig).some((rows) =>
       (Array.isArray(rows) ? rows : []).some(
         (row) => String(row?.id || '').trim() === targetId && row?.available === true,
@@ -1288,13 +1332,7 @@
   };
   const getPopupPrimaryActions = (activeConfigId, incomingNames, catalog) => {
     const normalizedActiveConfigId = normalizeActiveConfigId(activeConfigId);
-    const frontendByConfig =
-      catalog &&
-      typeof catalog === 'object' &&
-      catalog.frontendByConfig &&
-      typeof catalog.frontendByConfig === 'object'
-        ? catalog.frontendByConfig
-        : null;
+    const frontendByConfig = expandStoredCatalog(catalog)?.frontendByConfig;
     const catalogEntries = Array.isArray(frontendByConfig?.[normalizedActiveConfigId])
       ? frontendByConfig[normalizedActiveConfigId]
       : [];
@@ -1589,6 +1627,8 @@
     getActionSlots,
     getActionBySlot,
     getActionById,
+    compactCatalogForStorage,
+    expandStoredCatalog,
     getCatalogActionById,
     getModelNameActionForLabel,
     getModelNameActionForLabelInList,

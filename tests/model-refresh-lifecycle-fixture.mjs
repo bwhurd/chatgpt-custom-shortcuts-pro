@@ -41,6 +41,48 @@ const catalog = (mode, stale = false) => ({
   },
 });
 
+const syncItemBytes = (key, value) => Buffer.byteLength(key + JSON.stringify(value));
+const largeWorkCatalog = () => {
+  const models = Array.from({ length: 12 }, (_, index) => ({
+    id: `configure-dynamic-model-${index}`,
+    label: `Model ${index}`,
+    slot: index + 16,
+  }));
+  const efforts = [
+    ['instant', 'Light', 'low'],
+    ['thinking', 'Medium', 'medium'],
+    ['pro', 'High', 'high'],
+    ['effort-extra-high', 'Extra High', 'xhigh'],
+    ['effort-max', 'Max', 'max'],
+  ].map(([id, label, effortValue], sliderValue) => ({
+    id,
+    label,
+    effortValue,
+    sliderValue,
+    available: true,
+    slot: labels.getActionById(id).slot,
+  }));
+  const speeds = [
+    { id: 'speed-standard', available: true, selected: true, label: 'Standard' },
+    { id: 'speed-fast', available: true, selected: false, label: '1.5x' },
+  ];
+  return {
+    ...catalog('work'),
+    selectorShape: 'integrated-model-selection',
+    configureOptions: models,
+    frontendByConfig: Object.fromEntries(
+      models.map(({ id }, i) => [id, i === 1 ? efforts.slice(0, 3) : efforts]),
+    ),
+    speedByConfig: Object.fromEntries(models.map(({ id }, i) => [id, i === 2 ? [] : speeds])),
+    recommendedPairs: efforts.map(({ label, effortValue, sliderValue }) => ({
+      modelLabel: models[sliderValue].label,
+      label,
+      effortValue,
+      sliderValue,
+    })),
+  };
+};
+
 async function run({
   initialMode,
   initialMenuOpen = false,
@@ -48,6 +90,8 @@ async function run({
   restoreFails = false,
   restoreUnstable = false,
   storageFailsOnce = '',
+  restoreWriteFails = false,
+  workCatalog = catalog('work'),
 }) {
   let mode = initialMode;
   let now = 0;
@@ -97,11 +141,20 @@ async function run({
           set(values, callback) {
             assert.ok(!Object.keys(values).some((key) => key.startsWith('modelPickerKeyCodes')));
             writes.push(structuredClone(values));
-            if (!rejectedStorage && values.modelCatalog.surfaceMode === storageFailsOnce) {
+            const oversized = Object.entries(values).some(
+              ([key, value]) => syncItemBytes(key, value) > 8192,
+            );
+            if (
+              oversized ||
+              (restoreWriteFails && writes.length === 3) ||
+              (!rejectedStorage && values.modelCatalog.surfaceMode === storageFailsOnce)
+            ) {
               rejectedStorage = true;
               callbacks.push(
                 Promise.resolve().then(() => {
-                  context.chrome.runtime.lastError = { message: 'Injected storage failure' };
+                  context.chrome.runtime.lastError = {
+                    message: oversized ? 'QUOTA_BYTES_PER_ITEM' : 'Injected storage failure',
+                  };
                   callback();
                   delete context.chrome.runtime.lastError;
                 }),
@@ -139,7 +192,7 @@ async function run({
       scansComplete = scans.length === 2;
       if (profile === failedSurface)
         return { ok: false, error: 'MODEL_REFRESH_EFFORT_STEP_FAILED' };
-      const modelCatalog = catalog(profile);
+      const modelCatalog = profile === 'work' ? workCatalog : catalog(profile);
       const activeModelConfigId = modelCatalog.configureOptions[0].id;
       const pending = context.persist(modelCatalog, {
         profile,
@@ -173,7 +226,7 @@ async function run({
   assert.equal(menuOpen, false, 'cleanup must close the model menus');
   assert.deepEqual(stored.modelPickerKeyCodesLegacy, codes);
   assert.deepEqual(stored.modelPickerKeyCodesLatest, codes);
-  if (!restoreFails && !restoreUnstable) {
+  if (!restoreFails && !restoreUnstable && !restoreWriteFails) {
     assert.equal(mode, initialMode);
     const initialKey = initialMode === 'work' ? 'modelCatalogLatest' : 'modelCatalogLegacy';
     assert.deepEqual(
@@ -189,7 +242,9 @@ async function run({
     assert.equal(result.ok, false);
     assert.equal(
       result.error,
-      storageFailsOnce ? 'MODEL_CATALOG_STORAGE_FAILED' : 'MODEL_REFRESH_EFFORT_STEP_FAILED',
+      storageFailsOnce
+        ? 'MODEL_CATALOG_STORAGE_FAILED (Injected storage failure)'
+        : 'MODEL_REFRESH_EFFORT_STEP_FAILED',
     );
   }
   return { result, stored, writes };
@@ -218,6 +273,33 @@ assert.equal(
 );
 assert.equal(unstableRestore.result.error, 'CHAT_WORK_INITIAL_MODE_RESTORE_FAILED');
 await run({ initialMode: 'chat', storageFailsOnce: 'chat' });
+const failedWrite = await run({ initialMode: 'chat', restoreWriteFails: true });
+assert.equal(failedWrite.result.ok, false);
+assert.match(failedWrite.result.error, /Injected storage failure/);
+assert.equal(failedWrite.result.profiles.work.ok, true);
+assert.equal(failedWrite.result.profiles.chat.ok, true);
+
+const large = largeWorkCatalog();
+assert.ok(syncItemBytes('modelCatalogLatest', large) > 8192, 'exercise a real sync item overflow');
+const refreshed = await run({ initialMode: 'work', workCatalog: large });
+assert.equal(refreshed.result.ok, true, refreshed.result.error);
+assert.deepEqual(refreshed.result.modelCatalog, large, 'refresh returns full rows');
+const saved = refreshed.stored.modelCatalogLatest;
+assert.ok(syncItemBytes('modelCatalogLatest', saved) <= 8192);
+assert.deepEqual(structuredClone(labels.expandStoredCatalog(saved)), large);
+assert.deepEqual(
+  refreshed.stored.modelNamesLatest.slice(16),
+  large.configureOptions.map(({ label }) => label),
+);
+assert.equal(labels.hasProFrontendOption(saved), true);
+for (const { id } of large.configureOptions) {
+  assert.deepEqual(
+    labels.getPopupPresentationGroups(id, [], saved),
+    labels.getPopupPresentationGroups(id, [], large),
+    'persisted and in-memory models must expose the same actions',
+  );
+}
+assert.equal(labels.expandStoredCatalog(large), large, 'existing catalogs remain readable');
 
 // Popup startup owns unavailable-slot cleanup independently of catalog refresh.
 const priorChatCodes = Array(17).fill('');
