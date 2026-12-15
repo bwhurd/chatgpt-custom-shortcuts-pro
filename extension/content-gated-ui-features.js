@@ -170,7 +170,7 @@
 })();
 
 // ==========================================================
-// Hide pasted files in the ChatGPT Library (gated by setting)
+// Hide pasted files in the ChatGPT Library and Space (gated by setting)
 // ==========================================================
 
 (() => {
@@ -336,13 +336,11 @@
     }
   };
 
-  const isLibraryRoute = () => {
-    const hostname = location.hostname.replace(/^www\./, '');
-    const pathname = location.pathname || '';
-    return (
-      hostname === 'chatgpt.com' && (pathname === '/library' || pathname.startsWith('/library/'))
-    );
-  };
+  const isSpaceIndex = (path) => path === '/space' || path === '/space/';
+  const isLibraryPath = (path) =>
+    isSpaceIndex(path) || path === '/library' || path.startsWith('/library/');
+  const isLibraryRoute = () =>
+    location.hostname.replace(/^www\./, '') === 'chatgpt.com' && isLibraryPath(location.pathname);
 
   const normalizeFilenameText = (value) =>
     String(value || '')
@@ -377,21 +375,24 @@
     raf(() => raf(fn));
   };
 
+  const hasToolbarIcon = (button, pattern) =>
+    Array.from(button.querySelectorAll('svg use')).some((use) => {
+      const href =
+        use.getAttribute('href') ||
+        use.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ||
+        '';
+      const symbol = href.slice(href.lastIndexOf('#') + 1).replace(/^codex-icon-/i, '');
+      return pattern.test(symbol);
+    });
+
   const getControlAnchor = () => {
     const pageRoot = getPageRoot();
     if (!(pageRoot instanceof Element) || !pageRoot.isConnected) return null;
 
     const menuButtons = Array.from(pageRoot.querySelectorAll('button[aria-haspopup="menu"]'));
-    const hasFilterIcon = (button) =>
-      Array.from(button.querySelectorAll('svg use')).some((use) => {
-        const href =
-          use.getAttribute('href') ||
-          use.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ||
-          '';
-        const fragment = href.slice(href.lastIndexOf('#') + 1);
-        return /^filter(?:-|$)/i.test(fragment);
-      });
-    const preferredButtons = menuButtons.filter(hasFilterIcon);
+    const preferredButtons = menuButtons.filter((button) =>
+      hasToolbarIcon(button, /^filter(?:-|$)/i),
+    );
     const candidates = preferredButtons.length === 1 ? preferredButtons : menuButtons;
     const anchors = candidates
       .map((filterButton) => {
@@ -502,7 +503,7 @@
   const getTooltipText = () =>
     getMessage(
       TOOLTIP_KEY,
-      'Hide files in the Library whose names contain "Pasted". Turn it off to show them again.',
+      'Hide files in the Library or Space whose names contain "Pasted". Turn it off to show them again.',
     );
 
   const getLabelText = () => getMessage(LABEL_KEY, 'Hide Pasted Files');
@@ -551,19 +552,8 @@
   const findActionGroup = (filterButton, pageRoot) => {
     if (!(filterButton instanceof HTMLElement) || !(pageRoot instanceof Element)) return null;
 
-    const iconSymbol = (button) => {
-      for (const use of button.querySelectorAll('svg use')) {
-        const href =
-          use.getAttribute('href') ||
-          use.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ||
-          '';
-        const fragment = href.slice(href.lastIndexOf('#') + 1);
-        if (fragment) return fragment.toLocaleLowerCase();
-      }
-      return '';
-    };
-    const isGridView = (button) => /^square-grid(?:-|$)/i.test(iconSymbol(button));
-    const isListView = (button) => /^list-bullet(?:-|$)/i.test(iconSymbol(button));
+    const isGridView = (button) => hasToolbarIcon(button, /^square-grid(?:-|$)/i);
+    const isListView = (button) => hasToolbarIcon(button, /^list-bullet(?:-|$)/i);
 
     for (
       let candidate = filterButton.parentElement;
@@ -655,6 +645,20 @@
   const readText = (node) => (node?.textContent || '').replace(/\s+/g, ' ').trim();
 
   const getLibraryItemFilename = (itemRoot) => {
+    if (isSpaceIndex(location.pathname)) {
+      // Space uses the same open link in both views. Ignore preview text and
+      // recycled rows whose link and selection identity do not yet agree.
+      const links = itemRoot.querySelectorAll('a[data-library-item-action]');
+      const id = itemRoot.getAttribute('data-library-selection-id');
+      if (
+        links.length !== 1 ||
+        links[0].origin !== location.origin ||
+        links[0].pathname !== `/space/file/${id}`
+      )
+        return '';
+      return links[0].getAttribute('aria-label')?.trim() || '';
+    }
+
     const nameCell = itemRoot.querySelector('[data-library-column="name"]');
     if (nameCell) {
       const nameButton = nameCell.querySelector('button[aria-label]');
@@ -719,19 +723,17 @@
     const hiddenGridParents = new Set();
     const currentTargets = new Set();
 
-    // Hide existing Library nodes. In grid view, also remove the masonry slot
-    // and temporarily let CSS Grid auto-place the remaining cards.
+    // Space auto-places its grid slots. Only Library masonry needs a layout override.
     items.forEach(({ itemRoot, filename, isListItem }) => {
       const isPastedFile = filename && shouldHideFilename(filename);
-      const masonryItem = itemRoot.parentElement?.matches('[data-masonry-item^="file:"]')
-        ? itemRoot.parentElement
-        : null;
-      if (!isListItem && !masonryItem) {
-        itemRoot.removeAttribute(HIDDEN_ATTR);
-        return;
-      }
+      const slot = itemRoot.parentElement;
+      const masonry = slot?.matches('[data-masonry-item^="file:"]');
+      const spaceSlot =
+        slot?.parentElement?.hasAttribute('data-space-preview-grid') &&
+        slot.childElementCount === 1;
+      if (!isListItem && !masonry && !spaceSlot) return;
 
-      const target = isListItem ? itemRoot : masonryItem;
+      const target = isListItem ? itemRoot : slot;
       currentTargets.add(target);
 
       if (!isPastedFile) {
@@ -740,7 +742,7 @@
       }
 
       target.setAttribute(HIDDEN_ATTR, '');
-      if (masonryItem?.parentElement) hiddenGridParents.add(masonryItem.parentElement);
+      if (masonry && slot.parentElement) hiddenGridParents.add(slot.parentElement);
     });
 
     // Clear marks from nodes no longer recognized as files (including items
@@ -820,6 +822,7 @@
           mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
         if (target?.closest('[data-library-item]')) return true;
         if (mutation.type !== 'childList') return false;
+        if (target?.parentElement?.hasAttribute('data-space-preview-grid')) return true;
         return [...mutation.addedNodes, ...mutation.removedNodes].some(nodeContainsLibraryItem);
       });
       if (hasRelevantMutation) scheduleFilterRefresh();
@@ -830,7 +833,12 @@
       subtree: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['aria-label', 'data-library-selection-id'],
+      attributeFilter: [
+        'aria-label',
+        'data-library-selection-id',
+        'data-library-item-action',
+        'href',
+      ],
     });
     state.resultsObservationRoot = root;
   };
@@ -969,7 +977,7 @@
       if (anchor instanceof HTMLAnchorElement) {
         try {
           const targetPath = new URL(anchor.href, location.origin).pathname || '';
-          targetsLibrary = targetPath === '/library' || targetPath.startsWith('/library/');
+          targetsLibrary = isLibraryPath(targetPath);
         } catch {}
       }
       if (!navigationControl && !targetsLibrary && !state.onLibraryRoute) return;

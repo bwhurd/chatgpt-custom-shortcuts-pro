@@ -121,6 +121,7 @@ const gridItem = (id, filename, column, extra = '') => `
 const libraryToolbar = ({
   filterCount = 1,
   filterSymbol = 'filter-light-16',
+  iconPrefix = '',
   assetHash = 'fixture-a',
   wrapper = 'view-controls-a',
 } = {}) => `
@@ -128,14 +129,92 @@ const libraryToolbar = ({
     <div class="${wrapper}">
       ${Array.from({ length: filterCount }, (_, index) => {
         const symbol = index === 0 ? filterSymbol : 'secondary-menu-light-16';
-        return `<button type="button" data-menu="${index}" aria-haspopup="menu"><svg><use href="/cdn/icons-${assetHash}.svg#${symbol}"></use></svg></button>`;
+        return `<button type="button" data-menu="${index}" aria-haspopup="menu"><svg><use href="/cdn/icons-${assetHash}.svg#${iconPrefix}${symbol}"></use></svg></button>`;
       }).join('')}
       <div data-view-buttons>
-        <button type="button" aria-pressed="true"><svg><use href="/cdn/icons-${assetHash}.svg#square-grid-2x2-light-16"></use></svg></button>
-        <button type="button" aria-pressed="false"><svg><use href="/cdn/icons-${assetHash}.svg#list-bullet-light-16"></use></svg></button>
+        <button type="button" aria-pressed="true"><svg><use href="/cdn/icons-${assetHash}.svg#${iconPrefix}square-grid-2x2-light-16"></use></svg></button>
+        <button type="button" aria-pressed="false"><svg><use href="/cdn/icons-${assetHash}.svg#${iconPrefix}list-bullet-light-16"></use></svg></button>
       </div>
     </div>
   </div>`;
+
+const spaceLink = (id, name) =>
+  `<a data-library-item-action href="/space/file/${id}" aria-label="${name}"></a>`;
+
+test('Space list uses the file link, follows reused rows and leaves file details alone', async () => {
+  const { context, page } = await createFixture({
+    path: '/space?view=list',
+    body: `<main>
+      <button aria-haspopup="menu" aria-pressed="false">All</button>
+      ${libraryToolbar({ iconPrefix: 'codex-icon-' })}
+      <div data-library-item data-library-selection-id="libfile_1" id="pasted">
+        <div role="row"><div data-library-column="name">${spaceLink('libfile_1', 'Pasted markdown.md')}</div></div>
+      </div>
+      <div data-library-item data-library-selection-id="libfile_2" id="normal">
+        <div role="row" aria-label="Pasted"><div data-library-column="name">${spaceLink('libfile_2', 'notes.txt')}Pasted preview</div></div>
+      </div>
+      <div data-library-item data-library-selection-id="page_1" id="page">
+        <div data-library-column="name">${spaceLink('page_1', 'Pasted page')}</div>
+      </div>
+    </main>`,
+  });
+  try {
+    await page.waitForSelector('[data-csp-library-pasted-toggle] + [data-menu="0"]', {
+      state: 'attached',
+    });
+    const button = page.locator('[data-csp-library-pasted-button]');
+    assert.equal(await button.getAttribute('aria-pressed'), 'true');
+    const hidden = page.locator('[data-csp-library-pasted-hidden]');
+    assert.deepEqual(await hidden.evaluateAll((nodes) => nodes.map((node) => node.id)), ['pasted']);
+    const link = page.locator('#pasted a');
+    await link.evaluate((el) => el.setAttribute('href', '/space/file/libfile_2'));
+    await hidden.waitFor({ state: 'detached' });
+    await link.evaluate((el) => el.setAttribute('href', '/space/file/libfile_1'));
+    await hidden.waitFor({ state: 'attached' });
+    await page.evaluate(() => history.pushState({}, '', '/space/file/libfile_1'));
+    await button.waitFor({ state: 'detached' });
+    assert.equal(await hidden.count(), 0);
+    await page.goBack();
+    await hidden.waitFor({ state: 'attached' });
+    await button.click();
+    await hidden.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => window.__librarySetting), false);
+  } finally {
+    await context.close();
+  }
+});
+
+test('Space grid removes only single-file slots and restores native auto-placement', async () => {
+  const { context, page } = await createFixture({
+    path: '/space/',
+    body: `<main><div data-space-preview-grid style="display:grid; grid-template-columns:repeat(2,1fr)">
+      <div id="slot"><div data-library-item data-library-selection-id="libfile_a">
+        <div data-library-card>${spaceLink('libfile_a', 'Ｐａｓｔｅｄ image.png')}</div>
+      </div></div>
+      <div id="kept"><div data-library-item data-library-selection-id="libfile_b">
+        <div data-library-card>${spaceLink('libfile_b', 'Report.txt')}Pasted preview</div>
+      </div></div>
+      <div><div data-library-item data-library-selection-id="libfile_c">
+        ${spaceLink('libfile_c', 'Pasted.md')}${spaceLink('libfile_c', 'Other.md')}
+      </div></div>
+      <div><div data-library-item data-library-selection-id="libfile_d">
+        ${spaceLink('libfile_d', 'Pasted.md')}
+      </div><span>Shared content</span></div>
+    </div></main>`,
+  });
+  try {
+    await page.waitForSelector('#slot[data-csp-library-pasted-hidden]', { state: 'attached' });
+    assert.equal(await page.locator('[data-csp-library-pasted-hidden]').count(), 1);
+    assert.equal(await page.locator('[data-csp-library-pasted-masonry-flow]').count(), 0);
+    const left = () => page.locator('#kept').evaluate((el) => el.getBoundingClientRect().left);
+    const firstColumn = await left();
+    await page.evaluate(() => window.__notifyLibrarySetting(false));
+    await page.locator('[data-csp-library-pasted-hidden]').waitFor({ state: 'detached' });
+    assert.ok((await left()) > firstColumn, 'the ordinary file returns to the second column');
+  } finally {
+    await context.close();
+  }
+});
 
 test('list view filters only file names and uses accessible name over unrelated row text', async () => {
   const { context, page } = await createFixture({
